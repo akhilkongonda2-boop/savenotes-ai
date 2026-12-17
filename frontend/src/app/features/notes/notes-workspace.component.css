@@ -381,6 +381,23 @@
   font-size: 0.75rem;
 }
 
+.type-select-wrap {
+  position: relative;
+}
+
+.type-trigger {
+  min-width: 112px;
+  padding: 5px 10px;
+}
+
+.type-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+  left: 0;
+  right: auto;
+  min-width: 148px;
+}
+
 .page-controls {
   display: flex;
   align-items: center;

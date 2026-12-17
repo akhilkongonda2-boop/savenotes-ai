@@ -306,17 +306,38 @@
 
         <!-- Metadata & Tags Bar -->
         <div class="meta-bar">
-          <label class="type-select-wrap">
-            <span>Type</span>
-            <select
-              [ngModel]="draftContentType()"
-              (ngModelChange)="draftContentType.set($event)"
+          <div class="type-select-wrap" (click)="$event.stopPropagation()">
+            <span class="size-label">Type</span>
+            <button
+              type="button"
+              class="size-trigger type-trigger"
+              [class.open]="typeMenuOpen()"
+              (click)="toggleTypeMenu($event)"
+              aria-haspopup="listbox"
+              [attr.aria-expanded]="typeMenuOpen()"
             >
-              <option value="text">Text</option>
-              <option value="markdown">Markdown</option>
-              <option value="code_snippet">Code Snippet</option>
-            </select>
-          </label>
+              <span>{{ typeLabel(draftContentType()) }}</span>
+              <span class="size-chevron">▾</span>
+            </button>
+
+            @if (typeMenuOpen()) {
+              <div class="size-menu type-menu" role="listbox">
+                @for (opt of contentTypeOptions; track opt.value) {
+                  <button
+                    type="button"
+                    class="size-option"
+                    [class.active]="draftContentType() === opt.value"
+                    (click)="selectContentType(opt.value)"
+                  >
+                    <span>{{ opt.label }}</span>
+                    @if (draftContentType() === opt.value) {
+                      <span class="size-check">✓</span>
+                    }
+                  </button>
+                }
+              </div>
+            }
+          </div>
 
           @if (draftContentType() === 'markdown') {
             <div class="md-toggle">

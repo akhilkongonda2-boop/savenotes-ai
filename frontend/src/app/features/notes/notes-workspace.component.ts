@@ -80,7 +80,14 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   readonly sidebarOpen = signal(false);
   readonly showDeleteModal = signal(false);
   readonly sizeMenuOpen = signal(false);
+  readonly typeMenuOpen = signal(false);
   readonly darkMode = signal(false);
+
+  readonly contentTypeOptions: { value: ContentType; label: string }[] = [
+    { value: 'text', label: 'Text' },
+    { value: 'markdown', label: 'Markdown' },
+    { value: 'code_snippet', label: 'Code Snippet' }
+  ];
 
   readonly activeNote = computed(() => {
     const id = this.activeNoteId();
@@ -190,8 +197,9 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
           this.saveNote();
         }
       }
-    } else if (event.key === 'Escape' && this.sizeMenuOpen()) {
+    } else if (event.key === 'Escape' && (this.sizeMenuOpen() || this.typeMenuOpen())) {
       this.sizeMenuOpen.set(false);
+      this.typeMenuOpen.set(false);
     }
   }
 
@@ -200,11 +208,26 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     if (this.sizeMenuOpen()) {
       this.sizeMenuOpen.set(false);
     }
+    if (this.typeMenuOpen()) {
+      this.typeMenuOpen.set(false);
+    }
   }
 
   toggleSizeMenu(event: MouseEvent): void {
     event.stopPropagation();
+    this.typeMenuOpen.set(false);
     this.sizeMenuOpen.update((open) => !open);
+  }
+
+  toggleTypeMenu(event: MouseEvent): void {
+    event.stopPropagation();
+    this.sizeMenuOpen.set(false);
+    this.typeMenuOpen.update((open) => !open);
+  }
+
+  selectContentType(value: ContentType): void {
+    this.draftContentType.set(value);
+    this.typeMenuOpen.set(false);
   }
 
   loadNotes(selectFirst = false, page = this.pagination().page): void {
