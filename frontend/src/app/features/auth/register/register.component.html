@@ -1,0 +1,66 @@
+<div class="auth-page">
+  <div class="auth-card">
+    <div class="brand">
+      <div class="brand-mark">S</div>
+      <span class="brand-name">SaveNotes AI</span>
+    </div>
+    <p class="tagline">Save notes. Search by meaning.</p>
+
+    <h1 class="auth-title">Create your account</h1>
+
+    @if (error()) {
+      <div class="error-banner" role="alert">{{ error() }}</div>
+    }
+
+    <form (ngSubmit)="submit()" novalidate>
+      <div class="field">
+        <label for="register-email">Email</label>
+        <input
+          id="register-email"
+          name="email"
+          type="email"
+          [(ngModel)]="email"
+          placeholder="you@example.com"
+          autocomplete="email"
+          required
+        />
+      </div>
+
+      <div class="field">
+        <label for="register-password">Password</label>
+        <input
+          id="register-password"
+          name="password"
+          type="password"
+          [(ngModel)]="password"
+          placeholder="At least 8 characters"
+          autocomplete="new-password"
+          required
+        />
+        <p class="field-hint">Minimum 8 characters.</p>
+      </div>
+
+      <div class="field">
+        <label for="register-confirm">Confirm password</label>
+        <input
+          id="register-confirm"
+          name="confirmPassword"
+          type="password"
+          [(ngModel)]="confirmPassword"
+          placeholder="Re-enter your password"
+          autocomplete="new-password"
+          required
+        />
+      </div>
+
+      <button type="submit" class="submit-btn" [disabled]="loading()">
+        {{ loading() ? 'Creating account...' : 'Create account' }}
+      </button>
+    </form>
+
+    <p class="auth-footer">
+      Already have an account?
+      <a routerLink="/login">Sign in</a>
+    </p>
+  </div>
+</div>

@@ -1,0 +1,66 @@
+import websocket from "@fastify/websocket";
+import Fastify, { FastifyError } from "fastify";
+import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
+import jwt from "@fastify/jwt";
+import { env } from "./config/env";
+import { aiRoutes } from "./modules/ai/ai.routes";
+import { authRoutes } from "./modules/auth/auth.routes";
+import { notesRoutes } from "./modules/notes/notes.routes";
+import { registerRealtimeRoutes } from "./modules/realtime/realtime.routes";
+import { logger } from "./utils/logger";
+import { registerRoutes } from "./utils/register-routes";
+
+export async function buildApp() {
+  const app = Fastify({
+    logger: false
+  });
+
+  app.setErrorHandler((error: FastifyError, _request, reply) => {
+    logger.error({ err: error }, error.message);
+    const statusCode = error.statusCode ?? 500;
+
+    if (error.validation) {
+      return reply.code(400).send({
+        message: "Invalid request",
+        errors: error.validation
+      });
+    }
+
+    return reply.status(statusCode).send({
+      statusCode,
+      message: statusCode >= 500 ? "Internal server error" : error.message
+    });
+  });
+
+  await app.register(cors, {
+    origin: true,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+  });
+  await app.register(helmet);
+  await app.register(jwt, {
+    secret: env.JWT_SECRET
+  });
+  
+  app.get("/", async () => {
+    return {
+      message: "Save Notes AI is running",
+      health: "/health"
+    };
+  });
+
+  app.get("/health", async () => {
+    return {
+      status: "ok"
+    };
+  });
+
+  registerRoutes(app, authRoutes);
+  registerRoutes(app, notesRoutes);
+  registerRoutes(app, aiRoutes);
+
+  await app.register(websocket);
+  await registerRealtimeRoutes(app);
+
+  return app;
+}

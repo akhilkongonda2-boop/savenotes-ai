@@ -1,0 +1,32 @@
+import { Routes } from '@angular/router';
+import { authGuard, guestGuard } from './core/guards/auth.guard';
+
+export const routes: Routes = [
+  {
+    path: 'login',
+    canActivate: [guestGuard],
+    loadComponent: () =>
+      import('./features/auth/login/login.component').then((m) => m.LoginComponent)
+  },
+  {
+    path: 'register',
+    canActivate: [guestGuard],
+    loadComponent: () =>
+      import('./features/auth/register/register.component').then((m) => m.RegisterComponent)
+  },
+  {
+    path: 'notes',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/notes/notes-workspace.component').then((m) => m.NotesWorkspaceComponent)
+  },
+  {
+    path: '',
+    pathMatch: 'full',
+    redirectTo: 'notes'
+  },
+  {
+    path: '**',
+    redirectTo: 'notes'
+  }
+];

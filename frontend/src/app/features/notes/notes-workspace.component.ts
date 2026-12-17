@@ -1,0 +1,601 @@
+import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { ContentType, IndexingStatus, Note, PaginationMeta } from '../../core/models/note.model';
+import { AuthService } from '../../core/services/auth.service';
+import { NotesService } from '../../core/services/notes.service';
+import { NoteIndexingStatusEvent, RealtimeService } from '../../core/services/realtime.service';
+import { ToastService } from '../../core/services/toast.service';
+import { Subscription } from 'rxjs';
+import { extractErrorMessage } from '../../shared/utils/error.util';
+import { renderMarkdown } from '../../shared/utils/markdown.util';
+import { AskDrawerComponent } from './ask-drawer/ask-drawer.component';
+
+type MarkdownViewMode = 'write' | 'split' | 'preview';
+type FilterType = 'all' | ContentType;
+
+const THEME_KEY = 'savenotes_theme';
+
+@Component({
+  selector: 'app-notes-workspace',
+  standalone: true,
+  imports: [FormsModule, AskDrawerComponent],
+  templateUrl: './notes-workspace.component.html',
+  styleUrl: './notes-workspace.component.css'
+})
+export class NotesWorkspaceComponent implements OnInit, OnDestroy {
+  private readonly notesApi = inject(NotesService);
+  private readonly auth = inject(AuthService);
+  private readonly toast = inject(ToastService);
+  private readonly sanitizer = inject(DomSanitizer);
+
+  private readonly realtime = inject(RealtimeService);
+  private readonly subscriptions = new Subscription();
+
+  readonly pageSizeOptions = [5, 10, 20, 50];
+  readonly pageSize = signal(10);
+
+  readonly user = this.auth.user;
+  readonly notes = signal<Note[]>([]);
+  readonly pagination = signal<PaginationMeta>({
+    page: 1,
+    limit: 10,
+    total: 0,
+    totalPages: 1,
+    hasMore: false
+  });
+  readonly loadingList = signal(true);
+  readonly saving = signal(false);
+  readonly deleting = signal(false);
+  readonly bulkDeleting = signal(false);
+
+  // Bulk selection state
+  readonly selectionMode = signal(false);
+  readonly selectedIds = signal<Set<string>>(new Set());
+  readonly showBulkDeleteModal = signal(false);
+
+  readonly selectedCount = computed(() => this.selectedIds().size);
+  readonly allVisibleSelected = computed(() => {
+    const visible = this.filteredNotes();
+    const selected = this.selectedIds();
+    return visible.length > 0 && visible.every((n) => selected.has(n.id));
+  });
+
+  // Filters
+  readonly searchQuery = signal('');
+  readonly selectedTag = signal<string | null>(null);
+  readonly selectedTypeFilter = signal<FilterType>('all');
+
+  // Selection & draft state
+  readonly activeNoteId = signal<string | null>(null);
+  readonly isCreatingNew = signal(false);
+  readonly draftTitle = signal('');
+  readonly draftContent = signal('');
+  readonly draftContentType = signal<ContentType>('text');
+  readonly draftTags = signal<string[]>([]);
+  readonly tagInput = signal('');
+
+  // UI state
+  readonly markdownMode = signal<MarkdownViewMode>('split');
+  readonly sidebarOpen = signal(false);
+  readonly showDeleteModal = signal(false);
+  readonly sizeMenuOpen = signal(false);
+  readonly darkMode = signal(false);
+
+  readonly activeNote = computed(() => {
+    const id = this.activeNoteId();
+    return id ? (this.notes().find((n) => n.id === id) ?? null) : null;
+  });
+
+  readonly showEditor = computed(() => this.isCreatingNew() || this.activeNote() !== null);
+
+  readonly allTags = computed(() => {
+    const set = new Set<string>();
+    for (const note of this.notes()) {
+      for (const tag of note.tags) {
+        set.add(tag);
+      }
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  });
+
+  readonly filteredNotes = computed(() => {
+    const q = this.searchQuery().trim().toLowerCase();
+    const tag = this.selectedTag();
+    const typeFilter = this.selectedTypeFilter();
+
+    return this.notes().filter((note) => {
+      if (typeFilter !== 'all' && note.contentType !== typeFilter) {
+        return false;
+      }
+      if (tag && !note.tags.includes(tag)) {
+        return false;
+      }
+      if (!q) {
+        return true;
+      }
+      return (
+        note.title.toLowerCase().includes(q) ||
+        note.content.toLowerCase().includes(q) ||
+        note.tags.some((t) => t.toLowerCase().includes(q))
+      );
+    });
+  });
+
+  readonly hasUnsavedChanges = computed(() => {
+    if (this.isCreatingNew()) {
+      return (
+        this.draftTitle().trim().length > 0 ||
+        this.draftContent().trim().length > 0 ||
+        this.draftTags().length > 0
+      );
+    }
+
+    const note = this.activeNote();
+    if (!note) {
+      return false;
+    }
+
+    return (
+      this.draftTitle() !== note.title ||
+      this.draftContent() !== note.content ||
+      this.draftContentType() !== note.contentType ||
+      !this.sameTags(this.draftTags(), note.tags)
+    );
+  });
+
+  readonly markdownPreviewHtml = computed<SafeHtml>(() => {
+    return this.sanitizer.bypassSecurityTrustHtml(renderMarkdown(this.draftContent()));
+  });
+
+  readonly pageNumbers = computed(() => {
+    const total = this.pagination().totalPages;
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  });
+
+  readonly pageRangeLabel = computed(() => {
+    const { page, limit, total } = this.pagination();
+    if (total === 0) return '0 of 0';
+    const start = (page - 1) * limit + 1;
+    const end = Math.min(page * limit, total);
+    return `${start}–${end} of ${total}`;
+  });
+
+  ngOnInit(): void {
+    this.initTheme();
+    this.loadNotes(true);
+
+    this.subscriptions.add(
+      this.realtime.statusEvents$.subscribe((event) => this.applyIndexingStatus(event))
+    );
+    this.subscriptions.add(
+      this.realtime.reconnected$.subscribe(() => this.refreshSilently())
+    );
+    this.realtime.connect();
+  }
+
+  ngOnDestroy(): void {
+    this.subscriptions.unsubscribe();
+    this.realtime.disconnect();
+  }
+
+  @HostListener('window:keydown', ['$event'])
+  onKeyDown(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      if (this.showEditor()) {
+        // Block the browser's "Save page" dialog, but only save edits to existing notes.
+        // New drafts are created with the Create Note button.
+        event.preventDefault();
+        if (!this.isCreatingNew()) {
+          this.saveNote();
+        }
+      }
+    } else if (event.key === 'Escape' && this.sizeMenuOpen()) {
+      this.sizeMenuOpen.set(false);
+    }
+  }
+
+  @HostListener('document:click')
+  onDocumentClick(): void {
+    if (this.sizeMenuOpen()) {
+      this.sizeMenuOpen.set(false);
+    }
+  }
+
+  toggleSizeMenu(event: MouseEvent): void {
+    event.stopPropagation();
+    this.sizeMenuOpen.update((open) => !open);
+  }
+
+  loadNotes(selectFirst = false, page = this.pagination().page): void {
+    this.loadingList.set(true);
+
+    this.notesApi.list(page, this.pageSize()).subscribe({
+      next: ({ notes, pagination }) => {
+        this.notes.set(notes);
+        this.pagination.set(pagination);
+        this.loadingList.set(false);
+
+        if (selectFirst && notes.length > 0 && !this.isCreatingNew() && !this.activeNoteId()) {
+          this.selectNote(notes[0]);
+        }
+      },
+      error: (err) => {
+        this.loadingList.set(false);
+        this.toast.error(extractErrorMessage(err, 'Failed to load notes.'));
+      }
+    });
+  }
+
+  goToPage(page: number): void {
+    const { totalPages, page: currentPage } = this.pagination();
+    if (page < 1 || page > totalPages || page === currentPage || this.loadingList()) {
+      return;
+    }
+    this.loadNotes(false, page);
+  }
+
+  onPageSizeChange(size: number): void {
+    this.sizeMenuOpen.set(false);
+    const nextSize = Number(size);
+    if (!nextSize || nextSize === this.pageSize()) {
+      return;
+    }
+    this.pageSize.set(nextSize);
+    this.loadNotes(false, 1);
+  }
+
+  selectNote(note: Note): void {
+    this.isCreatingNew.set(false);
+    this.activeNoteId.set(note.id);
+    this.draftTitle.set(note.title);
+    this.draftContent.set(note.content);
+    this.draftContentType.set(note.contentType);
+    this.draftTags.set([...note.tags]);
+    this.tagInput.set('');
+    this.sidebarOpen.set(false);
+  }
+
+  selectNoteById(noteId: string): void {
+    const existing = this.notes().find((n) => n.id === noteId);
+    if (existing) {
+      this.selectNote(existing);
+      return;
+    }
+
+    this.notesApi.getOne(noteId).subscribe({
+      next: (note) => {
+        this.notes.update((list) => [note, ...list]);
+        this.selectNote(note);
+      },
+      error: (err) => {
+        this.toast.error(extractErrorMessage(err, 'Could not open note.'));
+      }
+    });
+  }
+
+  startNewNote(): void {
+    this.isCreatingNew.set(true);
+    this.activeNoteId.set(null);
+    this.draftTitle.set('');
+    this.draftContent.set('');
+    this.draftContentType.set('text');
+    this.draftTags.set([]);
+    this.tagInput.set('');
+    this.sidebarOpen.set(false);
+  }
+
+  saveNote(): void {
+    if (this.saving()) {
+      return;
+    }
+
+    const title = this.draftTitle().trim();
+    if (!title) {
+      this.toast.error('Please enter a title for your note.');
+      return;
+    }
+
+    const payload = {
+      title,
+      content: this.draftContent(),
+      contentType: this.draftContentType(),
+      tags: this.draftTags()
+    };
+
+    this.saving.set(true);
+
+    if (this.isCreatingNew()) {
+      this.notesApi.create(payload).subscribe({
+        next: (created) => {
+          this.notes.update((list) => [created, ...list]);
+          this.pagination.update((p) => ({ ...p, total: p.total + 1 }));
+          this.selectNote(created);
+          this.saving.set(false);
+          this.toast.success('Note created & queued for AI indexing');
+        },
+        error: (err) => {
+          this.saving.set(false);
+          this.toast.error(extractErrorMessage(err, 'Could not create note.'));
+        }
+      });
+      return;
+    }
+
+    const id = this.activeNoteId();
+    if (!id) {
+      this.saving.set(false);
+      return;
+    }
+
+    this.notesApi.update(id, payload).subscribe({
+      next: (updated) => {
+        this.notes.update((list) => {
+          const rest = list.filter((n) => n.id !== updated.id);
+          return [updated, ...rest];
+        });
+        this.draftTitle.set(updated.title);
+        this.draftContent.set(updated.content);
+        this.draftContentType.set(updated.contentType);
+        this.draftTags.set([...updated.tags]);
+        this.saving.set(false);
+        this.toast.success('Note saved');
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.toast.error(extractErrorMessage(err, 'Could not save note.'));
+      }
+    });
+  }
+
+  toggleSelectionMode(): void {
+    if (this.selectionMode()) {
+      this.clearSelection();
+    } else {
+      this.selectionMode.set(true);
+    }
+  }
+
+  isSelected(id: string): boolean {
+    return this.selectedIds().has(id);
+  }
+
+  toggleSelectNote(id: string, event?: Event): void {
+    event?.stopPropagation();
+    this.selectedIds.update((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+    if (this.selectedIds().size > 0 && !this.selectionMode()) {
+      this.selectionMode.set(true);
+    }
+  }
+
+  toggleSelectAllVisible(): void {
+    const visible = this.filteredNotes();
+    if (visible.length === 0) {
+      return;
+    }
+    const allSelected = this.allVisibleSelected();
+    this.selectedIds.update((prev) => {
+      const next = new Set(prev);
+      for (const note of visible) {
+        if (allSelected) {
+          next.delete(note.id);
+        } else {
+          next.add(note.id);
+        }
+      }
+      return next;
+    });
+  }
+
+  clearSelection(): void {
+    this.selectedIds.set(new Set());
+    this.selectionMode.set(false);
+    this.showBulkDeleteModal.set(false);
+  }
+
+  onNoteCardClick(note: Note): void {
+    if (this.selectionMode()) {
+      this.toggleSelectNote(note.id);
+      return;
+    }
+    this.selectNote(note);
+  }
+
+  confirmBulkDelete(): void {
+    const ids = [...this.selectedIds()];
+    if (ids.length === 0 || this.bulkDeleting()) {
+      return;
+    }
+
+    this.bulkDeleting.set(true);
+    this.notesApi.bulkDelete(ids).subscribe({
+      next: (deletedCount) => {
+        const deletedSet = new Set(ids);
+        if (this.activeNoteId() && deletedSet.has(this.activeNoteId()!)) {
+          this.activeNoteId.set(null);
+        }
+        this.bulkDeleting.set(false);
+        this.clearSelection();
+        this.toast.success(
+          deletedCount === 1 ? '1 note deleted' : `${deletedCount} notes deleted`
+        );
+
+        const currentPage = this.pagination().page;
+        const remainingOnPage = this.notes().filter((n) => !deletedSet.has(n.id)).length;
+        const targetPage = remainingOnPage === 0 && currentPage > 1 ? currentPage - 1 : currentPage;
+        this.loadNotes(true, targetPage);
+      },
+      error: (err) => {
+        this.bulkDeleting.set(false);
+        this.toast.error(extractErrorMessage(err, 'Could not delete selected notes.'));
+      }
+    });
+  }
+
+  confirmDelete(): void {
+    const id = this.activeNoteId();
+    if (!id || this.deleting()) {
+      return;
+    }
+
+    this.deleting.set(true);
+    this.notesApi.delete(id).subscribe({
+      next: () => {
+        const remaining = this.notes().filter((n) => n.id !== id);
+        this.notes.set(remaining);
+        this.pagination.update((p) => ({ ...p, total: Math.max(0, p.total - 1) }));
+        this.deleting.set(false);
+        this.showDeleteModal.set(false);
+        this.toast.info('Note deleted');
+
+        if (remaining.length > 0) {
+          this.selectNote(remaining[0]);
+        } else {
+          this.activeNoteId.set(null);
+          this.isCreatingNew.set(false);
+        }
+      },
+      error: (err) => {
+        this.deleting.set(false);
+        this.toast.error(extractErrorMessage(err, 'Could not delete note.'));
+      }
+    });
+  }
+
+  onTagKeyDown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' || event.key === ',') {
+      event.preventDefault();
+      this.addTag();
+    } else if (event.key === 'Backspace' && !this.tagInput() && this.draftTags().length > 0) {
+      this.draftTags.update((tags) => tags.slice(0, -1));
+    }
+  }
+
+  addTag(): void {
+    const cleaned = this.tagInput().replace(/,/g, '').trim().toLowerCase();
+    if (!cleaned) {
+      this.tagInput.set('');
+      return;
+    }
+
+    if (!this.draftTags().includes(cleaned)) {
+      this.draftTags.update((tags) => [...tags, cleaned]);
+    }
+    this.tagInput.set('');
+  }
+
+  removeTag(tag: string): void {
+    this.draftTags.update((tags) => tags.filter((t) => t !== tag));
+  }
+
+  toggleTagFilter(tag: string): void {
+    this.selectedTag.update((current) => (current === tag ? null : tag));
+  }
+
+  toggleTheme(): void {
+    const next = !this.darkMode();
+    this.darkMode.set(next);
+    document.documentElement.setAttribute('data-theme', next ? 'dark' : 'light');
+    try {
+      localStorage.setItem(THEME_KEY, next ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  logout(): void {
+    this.realtime.disconnect();
+    this.auth.logout(true);
+  }
+
+  statusLabel(status: IndexingStatus): string {
+    switch (status) {
+      case 'completed':
+        return 'AI Ready';
+      case 'processing':
+        return 'Indexing...';
+      case 'failed':
+        return 'Index failed';
+      default:
+        return 'Queued for AI';
+    }
+  }
+
+  typeLabel(type: ContentType): string {
+    switch (type) {
+      case 'markdown':
+        return 'Markdown';
+      case 'code_snippet':
+        return 'Code';
+      case 'document':
+        return 'Doc';
+      default:
+        return 'Text';
+    }
+  }
+
+  relativeTime(iso: string): string {
+    const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+    if (diffSec < 60) return 'Just now';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay < 7) return `${diffDay}d ago`;
+    return new Date(iso).toLocaleDateString();
+  }
+
+  snippet(content: string): string {
+    const clean = content.replace(/\s+/g, ' ').trim();
+    return clean.length > 78 ? `${clean.slice(0, 78)}…` : clean || 'Empty note';
+  }
+
+  private initTheme(): void {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      const isDark = saved === 'dark';
+      this.darkMode.set(isDark);
+      document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    } catch {
+      // ignore
+    }
+  }
+
+  private applyIndexingStatus(event: NoteIndexingStatusEvent): void {
+    this.notes.update((list) =>
+      list.map((note) =>
+        note.id === event.noteId && note.indexingStatus !== event.indexingStatus
+          ? { ...note, indexingStatus: event.indexingStatus }
+          : note
+      )
+    );
+  }
+
+  // Reloads the current page without the loading spinner, to pick up anything missed while offline.
+  private refreshSilently(): void {
+    const { page } = this.pagination();
+    this.notesApi.list(page, this.pageSize()).subscribe({
+      next: ({ notes, pagination }) => {
+        this.notes.set(notes);
+        this.pagination.set(pagination);
+      },
+      error: () => {
+        // Silent: the next reconnect or user action will try again.
+      }
+    });
+  }
+
+  private sameTags(a: string[], b: string[]): boolean {
+    if (a.length !== b.length) return false;
+    return a.every((val, idx) => val === b[idx]);
+  }
+}

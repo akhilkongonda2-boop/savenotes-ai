@@ -1,0 +1,191 @@
+import { Component, EventEmitter, HostListener, Output, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { AiService, AskCitation } from '../../../core/services/ai.service';
+import { extractErrorMessage } from '../../../shared/utils/error.util';
+import { renderMarkdown } from '../../../shared/utils/markdown.util';
+
+// Note-level card shown under an answer, built from that answer's citations.
+export interface AskNoteCard {
+  noteId: string;
+  title: string;
+  snippet: string;
+  similarity: number;
+}
+
+export interface AskMessage {
+  id: number;
+  role: 'user' | 'assistant';
+  text: string;
+  citations?: AskCitation[];
+  // Rendered once when the answer arrives, so change detection doesn't rebuild it.
+  html?: SafeHtml;
+}
+
+@Component({
+  selector: 'app-ask-drawer',
+  standalone: true,
+  imports: [FormsModule],
+  templateUrl: './ask-drawer.component.html',
+  styleUrl: './ask-drawer.component.css'
+})
+export class AskDrawerComponent {
+  @Output() selectNoteId = new EventEmitter<string>();
+
+  private readonly aiService = inject(AiService);
+  private readonly sanitizer = inject(DomSanitizer);
+  private nextId = 1;
+
+  readonly isOpen = signal(false);
+  readonly query = signal('');
+  readonly loading = signal(false);
+  readonly messages = signal<AskMessage[]>([]);
+  readonly activeCitation = signal<AskCitation | null>(null);
+
+  readonly samplePrompts = [
+    'Summarize my latest architecture notes',
+    'Find code snippets about authentication',
+    'What did I write about databases?'
+  ];
+
+  @HostListener('window:keydown.escape')
+  onEscape(): void {
+    if (this.activeCitation()) {
+      this.closeCitation();
+      return;
+    }
+    if (this.isOpen()) {
+      this.close();
+    }
+  }
+
+  open(): void {
+    this.isOpen.set(true);
+  }
+
+  close(): void {
+    this.isOpen.set(false);
+    this.activeCitation.set(null);
+  }
+
+  toggle(): void {
+    this.isOpen.update((v) => !v);
+  }
+
+  clearChat(): void {
+    this.messages.set([]);
+    this.activeCitation.set(null);
+  }
+
+  usePrompt(prompt: string): void {
+    this.query.set(prompt);
+    this.send();
+  }
+
+  onComposerKeyDown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      this.send();
+    }
+  }
+
+  send(): void {
+    const text = this.query().trim();
+    if (!text || this.loading()) {
+      return;
+    }
+
+    this.messages.update((list) => [
+      ...list,
+      { id: this.nextId++, role: 'user', text }
+    ]);
+    this.query.set('');
+    this.loading.set(true);
+
+    this.aiService.ask(text).subscribe({
+      next: (res) => {
+        const message: AskMessage = {
+          id: this.nextId++,
+          role: 'assistant',
+          text: res.answer,
+          citations: res.citations
+        };
+        message.html = this.buildAnswerHtml(message);
+
+        this.messages.update((list) => [...list, message]);
+        this.loading.set(false);
+      },
+      error: (err) => {
+        this.messages.update((list) => [
+          ...list,
+          {
+            id: this.nextId++,
+            role: 'assistant',
+            text: `Sorry, I couldn't complete that request: ${extractErrorMessage(err)}`
+          }
+        ]);
+        this.loading.set(false);
+      }
+    });
+  }
+
+  // Markdown is escaped before formatting (see markdown.util.ts), so trusting the output is safe.
+  // Each [n] that matches a citation becomes a clickable badge.
+  private buildAnswerHtml(msg: AskMessage): SafeHtml {
+    const labels = new Set((msg.citations ?? []).map((c) => c.label));
+    const html = renderMarkdown(msg.text).replace(/\[(\d+)\]/g, (match, num: string) =>
+      labels.has(Number(num))
+        ? `<button type="button" class="cite-badge" data-label="${num}">${num}</button>`
+        : match
+    );
+    return this.sanitizer.bypassSecurityTrustHtml(html);
+  }
+
+  // Event delegation: the badges live inside innerHTML, so Angular bindings can't reach them.
+  onAnswerClick(event: Event, msg: AskMessage): void {
+    const badge = (event.target as HTMLElement).closest('.cite-badge');
+    if (!badge) {
+      return;
+    }
+    const label = Number(badge.getAttribute('data-label'));
+    this.activeCitation.set(msg.citations?.find((c) => c.label === label) ?? null);
+  }
+
+  closeCitation(): void {
+    this.activeCitation.set(null);
+  }
+
+  noteCards(msg: AskMessage): AskNoteCard[] {
+    const byNote = new Map<string, AskNoteCard>();
+    for (const citation of msg.citations ?? []) {
+      const existing = byNote.get(citation.noteId);
+      if (!existing) {
+        byNote.set(citation.noteId, {
+          noteId: citation.noteId,
+          title: citation.noteTitle,
+          snippet: this.snippetOf(citation.text),
+          similarity: citation.similarity
+        });
+      } else if (citation.similarity > existing.similarity) {
+        existing.similarity = citation.similarity;
+      }
+    }
+    return [...byNote.values()];
+  }
+
+  private snippetOf(text: string, max = 180): string {
+    const collapsed = text.replace(/\s+/g, ' ').trim();
+    return collapsed.length <= max ? collapsed : `${collapsed.slice(0, max - 1).trimEnd()}…`;
+  }
+
+  onComposerInput(event: Event): void {
+    const el = event.target as HTMLTextAreaElement;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }
+
+  openSource(noteId: string): void {
+    this.selectNoteId.emit(noteId);
+    this.close();
+  }
+}

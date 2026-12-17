@@ -1,0 +1,434 @@
+<div class="workspace">
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button
+        type="button"
+        class="icon-btn mobile-menu-btn"
+        (click)="sidebarOpen.set(!sidebarOpen())"
+        aria-label="Toggle notes sidebar"
+      >
+        ☰
+      </button>
+      <div class="brand">
+        <span class="brand-mark">S</span>
+        <span class="brand-name">SaveNotes AI</span>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <button
+        type="button"
+        class="icon-btn"
+        (click)="toggleTheme()"
+        [title]="darkMode() ? 'Switch to light mode' : 'Switch to dark mode'"
+      >
+        {{ darkMode() ? '☀' : '☾' }}
+      </button>
+      @if (user()) {
+        <span class="user-chip" [title]="user()!.email">{{ user()!.email }}</span>
+      }
+      <button type="button" class="ghost-btn" (click)="logout()">Log out</button>
+    </div>
+  </header>
+
+  <div class="workspace-body">
+    <!-- Mobile backdrop -->
+    @if (sidebarOpen()) {
+      <div class="sidebar-backdrop" (click)="sidebarOpen.set(false)"></div>
+    }
+
+    <!-- Left Sidebar -->
+    <aside class="sidebar" [class.open]="sidebarOpen()">
+      <div class="sidebar-top">
+        <div class="sidebar-actions-row">
+          <button type="button" class="primary-btn sidebar-new-btn" (click)="startNewNote()">
+            + New Note
+          </button>
+          @if (notes().length > 0) {
+            <button
+              type="button"
+              class="select-toggle-btn"
+              [class.active]="selectionMode()"
+              (click)="toggleSelectionMode()"
+            >
+              {{ selectionMode() ? 'Done' : 'Select' }}
+            </button>
+          }
+        </div>
+
+        <input
+          type="search"
+          class="sidebar-filter-input"
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchQuery.set($event)"
+          placeholder="Filter notes..."
+        />
+
+        <div class="type-filters">
+          @for (item of [
+            { value: 'all', label: 'All' },
+            { value: 'text', label: 'Text' },
+            { value: 'markdown', label: 'Markdown' },
+            { value: 'code_snippet', label: 'Code' }
+          ]; track item.value) {
+            <button
+              type="button"
+              class="filter-pill"
+              [class.active]="selectedTypeFilter() === item.value"
+              (click)="selectedTypeFilter.set($any(item.value))"
+            >
+              {{ item.label }}
+            </button>
+          }
+        </div>
+
+        @if (allTags().length > 0) {
+          <div class="tag-filters">
+            @for (tag of allTags(); track tag) {
+              <button
+                type="button"
+                class="tag-filter-chip"
+                [class.active]="selectedTag() === tag"
+                (click)="toggleTagFilter(tag)"
+              >
+                #{{ tag }}
+              </button>
+            }
+          </div>
+        }
+      </div>
+
+      @if (selectionMode()) {
+        <div class="bulk-action-bar">
+          <label class="bulk-select-all">
+            <input
+              type="checkbox"
+              [checked]="allVisibleSelected()"
+              (change)="toggleSelectAllVisible()"
+            />
+            <span>{{ selectedCount() }} selected</span>
+          </label>
+          <button
+            type="button"
+            class="bulk-delete-btn"
+            [disabled]="selectedCount() === 0 || bulkDeleting()"
+            (click)="showBulkDeleteModal.set(true)"
+          >
+            Delete{{ selectedCount() > 0 ? ' (' + selectedCount() + ')' : '' }}
+          </button>
+        </div>
+      }
+
+      <div class="notes-list" [class.selection-mode]="selectionMode()">
+        @if (loadingList()) {
+          <div class="list-placeholder">Loading your notes...</div>
+        } @else if (filteredNotes().length === 0) {
+          <div class="list-placeholder">
+            @if (notes().length === 0) {
+              No notes yet. Click <strong>+ New Note</strong> to begin.
+            } @else {
+              No notes match your current filter.
+            }
+          </div>
+        } @else {
+          @for (note of filteredNotes(); track note.id) {
+            <div
+              class="note-card"
+              role="button"
+              tabindex="0"
+              [class.active]="!selectionMode() && !isCreatingNew() && activeNoteId() === note.id"
+              [class.selected]="isSelected(note.id)"
+              (click)="onNoteCardClick(note)"
+              (keydown.enter)="onNoteCardClick(note)"
+            >
+              <div class="note-card-header">
+                <label class="note-checkbox-wrap" (click)="$event.stopPropagation()">
+                  <input
+                    type="checkbox"
+                    class="note-checkbox"
+                    [checked]="isSelected(note.id)"
+                    (change)="toggleSelectNote(note.id)"
+                    [attr.aria-label]="'Select ' + note.title"
+                  />
+                </label>
+                <span class="note-card-title">{{ note.title }}</span>
+                <span
+                  class="status-dot"
+                  [class]="'status-dot status-' + note.indexingStatus"
+                  [title]="statusLabel(note.indexingStatus)"
+                ></span>
+              </div>
+              <p class="note-card-snippet">{{ snippet(note.content) }}</p>
+              <div class="note-card-meta">
+                <span class="type-badge">{{ typeLabel(note.contentType) }}</span>
+                <span class="time-text">{{ relativeTime(note.updatedAt) }}</span>
+              </div>
+            </div>
+          }
+        }
+      </div>
+
+      <!-- Pagination Footer -->
+      <div class="pagination-footer">
+        <div class="pagination-top">
+          <span class="list-count">{{ pageRangeLabel() }}</span>
+          <div class="size-dropdown" (click)="$event.stopPropagation()">
+            <span class="size-label">Size</span>
+            <button
+              type="button"
+              class="size-trigger"
+              [class.open]="sizeMenuOpen()"
+              (click)="toggleSizeMenu($event)"
+              aria-haspopup="listbox"
+              [attr.aria-expanded]="sizeMenuOpen()"
+            >
+              <span>{{ pageSize() }}</span>
+              <span class="size-chevron">▾</span>
+            </button>
+
+            @if (sizeMenuOpen()) {
+              <div class="size-menu" role="listbox">
+                @for (size of pageSizeOptions; track size) {
+                  <button
+                    type="button"
+                    class="size-option"
+                    [class.active]="pageSize() === size"
+                    (click)="onPageSizeChange(size)"
+                  >
+                    <span>{{ size }} / page</span>
+                    @if (pageSize() === size) {
+                      <span class="size-check">✓</span>
+                    }
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        </div>
+
+        <div class="page-controls">
+          <button
+            type="button"
+            class="page-btn"
+            [disabled]="pagination().page <= 1 || loadingList()"
+            (click)="goToPage(pagination().page - 1)"
+            aria-label="Previous page"
+          >
+            ‹
+          </button>
+
+          <div class="page-numbers">
+            @for (p of pageNumbers(); track p) {
+              <button
+                type="button"
+                class="page-btn"
+                [class.active]="pagination().page === p"
+                [disabled]="loadingList()"
+                (click)="goToPage(p)"
+              >
+                {{ p }}
+              </button>
+            }
+          </div>
+
+          <button
+            type="button"
+            class="page-btn"
+            [disabled]="pagination().page >= pagination().totalPages || loadingList()"
+            (click)="goToPage(pagination().page + 1)"
+            aria-label="Next page"
+          >
+            ›
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Right Editor Pane -->
+    <main class="editor-pane">
+      @if (!showEditor()) {
+        <div class="empty-state">
+          <div class="empty-icon">✦</div>
+          <h2>Your AI-ready notes workspace</h2>
+          <p>Create a note to automatically chunk and index it for semantic search.</p>
+          <button type="button" class="primary-btn" (click)="startNewNote()">
+            + Create your first note
+          </button>
+        </div>
+      } @else {
+        <!-- Editor Toolbar -->
+        <div class="editor-header">
+          <input
+            type="text"
+            class="title-input"
+            [ngModel]="draftTitle()"
+            (ngModelChange)="draftTitle.set($event)"
+            placeholder="Untitled note..."
+            maxlength="255"
+          />
+
+          <div class="editor-actions">
+            @if (activeNote(); as note) {
+              <span class="status-pill" [class]="'status-pill pill-' + note.indexingStatus">
+                <span class="status-dot" [class]="'status-dot status-' + note.indexingStatus"></span>
+                {{ statusLabel(note.indexingStatus) }}
+              </span>
+            } @else {
+              <span class="status-pill pill-draft">New draft</span>
+            }
+
+            @if (hasUnsavedChanges()) {
+              <span class="unsaved-label">Unsaved</span>
+            }
+
+            <button
+              type="button"
+              class="primary-btn"
+              [disabled]="saving() || (!hasUnsavedChanges() && !isCreatingNew())"
+              (click)="saveNote()"
+              [title]="isCreatingNew() ? 'Create note' : 'Save (Ctrl+S)'"
+            >
+              {{ saving() ? 'Saving...' : isCreatingNew() ? 'Create Note' : 'Save' }}
+            </button>
+
+            @if (!isCreatingNew() && activeNote()) {
+              <button
+                type="button"
+                class="danger-btn"
+                (click)="showDeleteModal.set(true)"
+              >
+                Delete
+              </button>
+            }
+          </div>
+        </div>
+
+        <!-- Metadata & Tags Bar -->
+        <div class="meta-bar">
+          <label class="type-select-wrap">
+            <span>Type</span>
+            <select
+              [ngModel]="draftContentType()"
+              (ngModelChange)="draftContentType.set($event)"
+            >
+              <option value="text">Text</option>
+              <option value="markdown">Markdown</option>
+              <option value="code_snippet">Code Snippet</option>
+            </select>
+          </label>
+
+          @if (draftContentType() === 'markdown') {
+            <div class="md-toggle">
+              <button
+                type="button"
+                [class.active]="markdownMode() === 'write'"
+                (click)="markdownMode.set('write')"
+              >
+                Write
+              </button>
+              <button
+                type="button"
+                [class.active]="markdownMode() === 'split'"
+                (click)="markdownMode.set('split')"
+              >
+                Split
+              </button>
+              <button
+                type="button"
+                [class.active]="markdownMode() === 'preview'"
+                (click)="markdownMode.set('preview')"
+              >
+                Preview
+              </button>
+            </div>
+          }
+
+          <div class="tags-editor">
+            @for (tag of draftTags(); track tag) {
+              <span class="tag-chip">
+                #{{ tag }}
+                <button type="button" (click)="removeTag(tag)" aria-label="Remove tag">×</button>
+              </span>
+            }
+            <input
+              type="text"
+              class="tag-input"
+              [ngModel]="tagInput()"
+              (ngModelChange)="tagInput.set($event)"
+              (keydown)="onTagKeyDown($event)"
+              (blur)="addTag()"
+              placeholder="+ add tag (Enter)"
+            />
+          </div>
+        </div>
+
+        <!-- Content Editor Area -->
+        <div
+          class="editor-body"
+          [class.md-split]="draftContentType() === 'markdown' && markdownMode() === 'split'"
+        >
+          @if (draftContentType() !== 'markdown' || markdownMode() !== 'preview') {
+            <textarea
+              class="content-textarea"
+              [class.code-editor]="draftContentType() === 'code_snippet'"
+              [ngModel]="draftContent()"
+              (ngModelChange)="draftContent.set($event)"
+              [placeholder]="
+                draftContentType() === 'code_snippet'
+                  ? '// Paste or write your code snippet...'
+                  : draftContentType() === 'markdown'
+                    ? '# Write in Markdown...\n\nUse **bold**, `code`, lists, and headings.'
+                    : 'Start writing your note...'
+              "
+              spellcheck="false"
+            ></textarea>
+          }
+
+          @if (draftContentType() === 'markdown' && markdownMode() !== 'write') {
+            <div class="md-preview-pane md-preview" [innerHTML]="markdownPreviewHtml()"></div>
+          }
+        </div>
+      }
+    </main>
+  </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+@if (showDeleteModal()) {
+  <div class="modal-backdrop" (click)="showDeleteModal.set(false)">
+    <div class="modal" (click)="$event.stopPropagation()">
+      <h3>Delete this note?</h3>
+      <p>
+        "<strong>{{ activeNote()?.title }}</strong>" and its AI embeddings will be permanently removed.
+      </p>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" (click)="showDeleteModal.set(false)">Cancel</button>
+        <button type="button" class="danger-solid-btn" [disabled]="deleting()" (click)="confirmDelete()">
+          {{ deleting() ? 'Deleting...' : 'Delete Note' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Bulk Delete Confirmation Modal -->
+@if (showBulkDeleteModal()) {
+  <div class="modal-backdrop" (click)="showBulkDeleteModal.set(false)">
+    <div class="modal" (click)="$event.stopPropagation()">
+      <h3>Delete {{ selectedCount() }} {{ selectedCount() === 1 ? 'note' : 'notes' }}?</h3>
+      <p>
+        The selected {{ selectedCount() === 1 ? 'note' : 'notes' }} and all associated AI embeddings will be permanently removed.
+      </p>
+      <div class="modal-actions">
+        <button type="button" class="ghost-btn" (click)="showBulkDeleteModal.set(false)">Cancel</button>
+        <button type="button" class="danger-solid-btn" [disabled]="bulkDeleting()" (click)="confirmBulkDelete()">
+          {{ bulkDeleting() ? 'Deleting...' : 'Delete Selected' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Floating Ask AI Bot & Slide-over Drawer -->
+<app-ask-drawer (selectNoteId)="selectNoteById($event)" />
