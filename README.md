@@ -4,6 +4,69 @@ Notes API with AI search. Notes are split into chunks, each chunk is turned into
 
 **Stack:** Fastify, Sequelize, PostgreSQL + `pgvector`, LangChain text splitter, an OpenAI-compatible embeddings endpoint (Gemini `gemini-embedding-001`, 1536 dims).
 
+## Project layout
+
+| Folder | What it is |
+| --- | --- |
+| `backend/` | Fastify API: auth, notes, API keys, AI indexing and search, WebSocket status. |
+| `frontend/` | Angular app: login, notes workspace, Ask drawer, API keys page. |
+| `mcp-server/` | MCP server (Streamable HTTP, `/mcp`) that exposes notes tools to Cursor and other MCP clients. |
+
+## Authentication
+
+There are two kinds of credentials:
+
+- **Login token (JWT).** `POST /auth/login` returns a token valid for 1 hour. The web app sends it as `Authorization: Bearer <token>`. Key management (`/auth/api-keys`) only accepts this kind.
+- **API key (`sn_...`).** Long-lived, created from the **API Keys** page in the web app or via `POST /auth/api-keys`. Each key belongs to one user. The server stores only its SHA-256 hash, so the raw key is shown once at creation. Keys can have an expiry (`expiresInDays`: 1–365, or omit for no expiry) and can be revoked with `DELETE /auth/api-keys/:id`.
+
+Both are accepted on notes routes by `backend/src/modules/auth/authenticate.ts`. Expired and revoked keys return `401`.
+
+## MCP server
+
+`mcp-server/` lets Cursor (or any MCP client) call the notes tools: `list_notes`, `get_note`, `create_note`, `update_note`, `delete_note`, `ask_notes`.
+
+- Each `/mcp` request forwards its `Authorization: Bearer sn_...` header to the backend, so each caller sees only their own notes.
+- If a request has no header, the server falls back to `SAVENOTES_API_KEY` from `mcp-server/.env`. Use this only for local testing.
+- `GET /health` returns `{"status":"ok"}` for cloud health checks.
+- Binds to `127.0.0.1:3100` locally. When `PORT` is set (cloud hosts), it binds to `0.0.0.0` on that port.
+
+Example Cursor `~/.cursor/mcp.json` entry (the **API Keys** page generates this for you):
+
+```json
+{
+  "mcpServers": {
+    "savenotes": {
+      "type": "http",
+      "url": "http://127.0.0.1:3100/mcp",
+      "headers": { "Authorization": "Bearer sn_your_key_here" }
+    }
+  }
+}
+```
+
+## Environment variables
+
+| Service | Variable | Purpose |
+| --- | --- | --- |
+| backend | `DATABASE_URL` | Postgres connection string (SSL required). |
+| backend | `JWT_SECRET` | Signs login tokens. At least 16 characters. |
+| backend | `AI_API_KEY`, `AI_ENDPOINT`, `AI_EMBEDDING_MODEL` | Embeddings provider. |
+| backend | `AI_CHAT_API_KEY`, `AI_CHAT_MODEL` | Ask AI answers. Optional. |
+| backend | `PORT` | Defaults to `5000`. |
+| mcp-server | `SAVENOTES_API_URL` | Backend base URL. Defaults to `http://localhost:5000`. |
+| mcp-server | `SAVENOTES_API_KEY` | Local fallback key. Leave unset in production. |
+| mcp-server | `PORT` / `MCP_PORT` | Port. Defaults to `3100` locally. |
+
+Keep these in local `.env` files only. Both `.env` and `.env.*` are gitignored (except `.env.example`).
+
+## Deployment
+
+Deploy the three parts separately.
+
+1. **Backend** (Render, Railway, or similar). Root directory `backend`. Build: `npm install --include=dev && npm run build`. Start: `npm run db:migrate && npm start`. Set the backend variables above in the host dashboard. Keep dev dependencies in the build step, since `tsc` and `sequelize-cli` are `devDependencies`.
+2. **MCP server** (Render). Root directory `mcp-server`. Build: `npm install --include=dev && npm run build`. Start: `npm start`. Set `SAVENOTES_API_URL` to the deployed backend URL. Do not set `SAVENOTES_API_KEY`.
+3. **Frontend** (Vercel). Root directory `frontend`. Output directory `dist/frontend/browser`. `vercel.json` rewrites all routes to `index.html`. Before building for production, set the real backend and MCP URLs in `frontend/src/environments/environment.prod.ts`.
+
 ---
 
 ## Database design
@@ -244,6 +307,10 @@ stateDiagram-v2
 | Ask AI (`POST /ai/ask`): query embedding, pgvector search, Groq answer with `[n]` citations | Built, not tested live |
 | Ask AI citation panel (full chunk text per citation) | Built, not tested live |
 | Angular UI: auth, notes workspace, dark mode, markdown preview, bulk select, Ask drawer | Done |
+| API keys: create with optional expiry, list, revoke (backend + API Keys page) | Done |
+| MCP server: per-user `Authorization` pass-through, `/health`, cloud `PORT` binding | Done |
+| OAuth 2.1 login for MCP clients (browser sign-in instead of pasted keys) | Not built yet |
+| Deployment (Render backend and MCP server, Vercel frontend) | Config ready, not deployed yet |
 | `documents` upload/extraction | Not built yet |
 | Retry endpoint for failed notes | Not built yet |
 | WebSocket heartbeat, cross-tab sync, graceful cron shutdown | Not built yet |
@@ -251,7 +318,7 @@ stateDiagram-v2
 
 ## Scripts
 
-Run these from the `backend` folder:
+Backend (run from the `backend` folder):
 
 ```bash
 cd backend
@@ -260,4 +327,20 @@ npm run build && npm start
 npm run db:migrate        # run migrations (needs the pgvector extension)
 npm run db:migrate:undo
 npm run db:migrate:status
+```
+
+MCP server (run from the `mcp-server` folder):
+
+```bash
+cd mcp-server
+npm run dev               # MCP server with watch on 127.0.0.1:3100
+npm run build && npm start
+```
+
+Frontend (run from the `frontend` folder):
+
+```bash
+cd frontend
+npm start                 # Angular dev server on http://localhost:4200
+npm run build             # production build to dist/frontend/browser
 ```
