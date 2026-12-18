@@ -1,6 +1,6 @@
-// Production settings. Replace the placeholder URLs with your deployed backend and MCP server.
+// Production settings.
 export const environment = {
   production: true,
-  apiBaseUrl: 'https://YOUR-BACKEND.onrender.com',
-  mcpUrl: 'https://YOUR-MCP-SERVER.onrender.com/mcp'
+  apiBaseUrl: 'https://savenotes-backend-xpwj.onrender.com',
+  mcpUrl: 'https://savenotes-mcp-server.onrender.com/mcp'
 };
