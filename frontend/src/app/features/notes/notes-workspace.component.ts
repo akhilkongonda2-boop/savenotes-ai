@@ -1,6 +1,7 @@
 import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { RouterLink } from '@angular/router';
 import { ContentType, IndexingStatus, Note, PaginationMeta } from '../../core/models/note.model';
 import { AuthService } from '../../core/services/auth.service';
 import { NotesService } from '../../core/services/notes.service';
@@ -19,7 +20,7 @@ const THEME_KEY = 'savenotes_theme';
 @Component({
   selector: 'app-notes-workspace',
   standalone: true,
-  imports: [FormsModule, AskDrawerComponent],
+  imports: [FormsModule, RouterLink, AskDrawerComponent],
   templateUrl: './notes-workspace.component.html',
   styleUrl: './notes-workspace.component.css'
 })
