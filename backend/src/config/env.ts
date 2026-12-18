@@ -18,7 +18,7 @@ const EnvSchema = Type.Object(
     AI_API_KEY: Type.String({ minLength: 1 }),
     AI_ENDPOINT: Type.String({ minLength: 1, default: "https://generativelanguage.googleapis.com/v1beta/openai/" }),
     AI_EMBEDDING_MODEL: Type.String({ minLength: 1, default: "gemini-embedding-001" }),
-    AI_MIN_SIMILARITY: Type.Number({ default: 0.5, minimum: 0, maximum: 1 }),
+    AI_MIN_SIMILARITY: Type.Number({ default: 0.7, minimum: 0, maximum: 1 }),
 
     // Groq key, used only for Ask AI chat completions. Optional, so the rest of
     // the app still starts without it; Ask AI returns 503 when it's missing.

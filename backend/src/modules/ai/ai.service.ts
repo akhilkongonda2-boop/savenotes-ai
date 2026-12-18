@@ -222,20 +222,19 @@ export async function askNotes(userId: string, query: string): Promise<AskRespon
 
   const userPrompt = `Question:\n${trimmed}\n\nNote Excerpts:\n${contextBlocks.join("\n\n---\n\n")}`;
 
-  const firstResult = buildSourcesFromCitations(
+  const result = buildSourcesFromCitations(
     await requestChatCompletion(systemPrompt, userPrompt),
     labelMap
   );
 
-  if (firstResult.citations.length > 0) {
-    return firstResult;
+  // No excerpt was cited, so the notes don't answer the question. Return a fixed
+  // message and no sources, instead of the model's text or a forced citation.
+  if (result.citations.length === 0) {
+    return {
+      answer: "I couldn't find anything about that in your notes.",
+      citations: []
+    };
   }
 
-  // The answer cited none of the excerpts. Retry once with a stricter reminder.
-  // If the notes truly don't cover the question, the retry will still return no sources.
-  const retryPrompt = `${userPrompt}\n\nReminder: answer only from the excerpts above and cite them with [n] markers.`;
-  return buildSourcesFromCitations(
-    await requestChatCompletion(systemPrompt, retryPrompt),
-    labelMap
-  );
+  return result;
 }
