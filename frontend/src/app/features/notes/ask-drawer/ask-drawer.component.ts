@@ -1,9 +1,12 @@
-import { Component, EventEmitter, HostListener, Output, inject, signal } from '@angular/core';
+import { Component, EventEmitter, HostListener, Output, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { Note } from '../../../core/models/note.model';
 import { AiService, AskCitation } from '../../../core/services/ai.service';
 import { extractErrorMessage } from '../../../shared/utils/error.util';
 import { renderMarkdown } from '../../../shared/utils/markdown.util';
+
+export type AskScope = 'all' | 'note';
 
 // Note-level card shown under an answer, built from that answer's citations.
 export interface AskNoteCard {
@@ -30,6 +33,8 @@ export interface AskMessage {
   styleUrl: './ask-drawer.component.css'
 })
 export class AskDrawerComponent {
+  readonly notes = input<Note[]>([]);
+  readonly activeNoteId = input<string | null>(null);
   @Output() selectNoteId = new EventEmitter<string>();
 
   private readonly aiService = inject(AiService);
@@ -41,6 +46,25 @@ export class AskDrawerComponent {
   readonly loading = signal(false);
   readonly messages = signal<AskMessage[]>([]);
   readonly activeCitation = signal<AskCitation | null>(null);
+  readonly scope = signal<AskScope>('all');
+  readonly selectedScopeNoteId = signal<string>('');
+  readonly noteMenuOpen = signal(false);
+
+  readonly selectedScopeNoteTitle = computed(() => {
+    const id = this.selectedScopeNoteId();
+    const note = this.notes().find((n) => n.id === id);
+    return note?.title?.trim() || (this.notes().length === 0 ? 'No notes available' : 'Select a note');
+  });
+
+  readonly canSend = computed(() => {
+    if (!this.query().trim() || this.loading()) {
+      return false;
+    }
+    if (this.scope() === 'note') {
+      return Boolean(this.selectedScopeNoteId());
+    }
+    return true;
+  });
 
   readonly samplePrompts = [
     'Summarize my latest architecture notes',
@@ -50,6 +74,10 @@ export class AskDrawerComponent {
 
   @HostListener('window:keydown.escape')
   onEscape(): void {
+    if (this.noteMenuOpen()) {
+      this.noteMenuOpen.set(false);
+      return;
+    }
     if (this.activeCitation()) {
       this.closeCitation();
       return;
@@ -59,8 +87,53 @@ export class AskDrawerComponent {
     }
   }
 
+  @HostListener('document:click')
+  onDocumentClick(): void {
+    if (this.noteMenuOpen()) {
+      this.noteMenuOpen.set(false);
+    }
+  }
+
   open(): void {
     this.isOpen.set(true);
+    if (this.scope() === 'note' && !this.selectedScopeNoteId()) {
+      this.syncDefaultScopeNote();
+    }
+  }
+
+  setScope(nextScope: AskScope): void {
+    this.scope.set(nextScope);
+    this.noteMenuOpen.set(false);
+    if (nextScope === 'note') {
+      this.syncDefaultScopeNote();
+    }
+  }
+
+  toggleNoteMenu(event: Event): void {
+    event.stopPropagation();
+    if (this.notes().length === 0) {
+      return;
+    }
+    this.noteMenuOpen.update((v) => !v);
+  }
+
+  selectScopeNote(noteId: string): void {
+    this.selectedScopeNoteId.set(noteId);
+    this.noteMenuOpen.set(false);
+  }
+
+  private syncDefaultScopeNote(): void {
+    const notes = this.notes();
+    const current = this.selectedScopeNoteId();
+    if (current && notes.some((n) => n.id === current)) {
+      return;
+    }
+    const active = this.activeNoteId();
+    if (active && notes.some((n) => n.id === active)) {
+      this.selectedScopeNoteId.set(active);
+      return;
+    }
+    this.selectedScopeNoteId.set(notes[0]?.id ?? '');
   }
 
   close(): void {
@@ -91,7 +164,8 @@ export class AskDrawerComponent {
 
   send(): void {
     const text = this.query().trim();
-    if (!text || this.loading()) {
+    const targetNoteId = this.scope() === 'note' ? this.selectedScopeNoteId() : undefined;
+    if (!text || this.loading() || (this.scope() === 'note' && !targetNoteId)) {
       return;
     }
 
@@ -102,7 +176,7 @@ export class AskDrawerComponent {
     this.query.set('');
     this.loading.set(true);
 
-    this.aiService.ask(text).subscribe({
+    this.aiService.ask(text, targetNoteId).subscribe({
       next: (res) => {
         const message: AskMessage = {
           id: this.nextId++,

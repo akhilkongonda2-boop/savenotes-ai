@@ -30,7 +30,10 @@ function toVectorLiteral(vector: number[]): string {
   return `[${vector.join(",")}]`;
 }
 
-function selectContextChunks(rows: RetrievedChunkRow[]): RetrievedChunkRow[] {
+function selectContextChunks(
+  rows: RetrievedChunkRow[],
+  maxChunksPerNote = MAX_CHUNKS_PER_NOTE
+): RetrievedChunkRow[] {
   const selected: RetrievedChunkRow[] = [];
   const perNoteCount = new Map<string, number>();
   let totalTokens = 0;
@@ -41,7 +44,7 @@ function selectContextChunks(rows: RetrievedChunkRow[]): RetrievedChunkRow[] {
     }
 
     const noteCount = perNoteCount.get(row.note_id) ?? 0;
-    if (noteCount >= MAX_CHUNKS_PER_NOTE) {
+    if (noteCount >= maxChunksPerNote) {
       continue;
     }
 
@@ -156,7 +159,11 @@ function buildSourcesFromCitations(
   };
 }
 
-export async function askNotes(userId: string, query: string): Promise<AskResponse> {
+export async function askNotes(
+  userId: string,
+  query: string,
+  noteId?: string
+): Promise<AskResponse> {
   const trimmed = query.trim();
   if (!trimmed) {
     throw httpError("Query cannot be empty", 400);
@@ -164,6 +171,7 @@ export async function askNotes(userId: string, query: string): Promise<AskRespon
 
   const [queryVector] = await embedTexts([trimmed]);
   const vectorLiteral = toVectorLiteral(queryVector);
+  const noteFilter = noteId ? "AND nc.note_id = :noteId" : "";
 
   const candidates = await sequelize.query<RetrievedChunkRow>(
     `SELECT
@@ -178,12 +186,14 @@ export async function askNotes(userId: string, query: string): Promise<AskRespon
      JOIN note_chunks nc ON nc.id = ne.chunk_id
      JOIN notes n ON n.id = nc.note_id
      WHERE n.user_id = :userId
+       ${noteFilter}
        AND 1 - (ne.embedding <=> CAST(:queryVector AS vector)) >= :minSimilarity
      ORDER BY ne.embedding <=> CAST(:queryVector AS vector)
      LIMIT :limit`,
     {
       replacements: {
         userId,
+        ...(noteId ? { noteId } : {}),
         queryVector: vectorLiteral,
         minSimilarity: env.AI_MIN_SIMILARITY,
         limit: RAW_CANDIDATE_LIMIT
@@ -194,12 +204,17 @@ export async function askNotes(userId: string, query: string): Promise<AskRespon
 
   if (candidates.length === 0) {
     return {
-      answer: "I couldn't find any relevant notes for that question.",
+      answer: noteId
+        ? "I couldn't find anything relevant in this note for that question."
+        : "I couldn't find any relevant notes for that question.",
       citations: []
     };
   }
 
-  const selected = selectContextChunks(candidates);
+  const selected = selectContextChunks(
+    candidates,
+    noteId ? MAX_CONTEXT_CHUNKS : MAX_CHUNKS_PER_NOTE
+  );
   const labelMap = new Map<number, RetrievedChunkRow>();
   const contextBlocks: string[] = [];
 
@@ -231,7 +246,9 @@ export async function askNotes(userId: string, query: string): Promise<AskRespon
   // message and no sources, instead of the model's text or a forced citation.
   if (result.citations.length === 0) {
     return {
-      answer: "I couldn't find anything about that in your notes.",
+      answer: noteId
+        ? "I couldn't find anything about that in this note."
+        : "I couldn't find anything about that in your notes.",
       citations: []
     };
   }

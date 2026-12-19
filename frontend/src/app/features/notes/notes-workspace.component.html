@@ -453,4 +453,8 @@
 }
 
 <!-- Floating Ask AI Bot & Slide-over Drawer -->
-<app-ask-drawer (selectNoteId)="selectNoteById($event)" />
+<app-ask-drawer
+  [notes]="notes()"
+  [activeNoteId]="activeNoteId()"
+  (selectNoteId)="selectNoteById($event)"
+/>

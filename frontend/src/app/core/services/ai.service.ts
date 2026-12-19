@@ -23,7 +23,10 @@ export class AiService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${API_BASE_URL}/ai`;
 
-  ask(query: string): Observable<AskResponse> {
-    return this.http.post<AskResponse>(`${this.baseUrl}/ask`, { query });
+  ask(query: string, noteId?: string): Observable<AskResponse> {
+    return this.http.post<AskResponse>(`${this.baseUrl}/ask`, {
+      query,
+      ...(noteId ? { noteId } : {})
+    });
   }
 }

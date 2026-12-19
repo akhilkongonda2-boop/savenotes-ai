@@ -117,6 +117,62 @@
   }
 
   <form class="drawer-composer" (ngSubmit)="send()">
+    <div class="scope-bar">
+      <div class="scope-toggle" role="group" aria-label="Search scope">
+        <button
+          type="button"
+          class="scope-btn"
+          [class.active]="scope() === 'all'"
+          (click)="setScope('all')"
+        >
+          All notes
+        </button>
+        <button
+          type="button"
+          class="scope-btn"
+          [class.active]="scope() === 'note'"
+          (click)="setScope('note')"
+        >
+          Single note
+        </button>
+      </div>
+
+      @if (scope() === 'note') {
+        <div class="note-picker">
+          <button
+            type="button"
+            class="note-picker-trigger"
+            [class.open]="noteMenuOpen()"
+            [disabled]="notes().length === 0"
+            (click)="toggleNoteMenu($event)"
+            aria-haspopup="listbox"
+            [attr.aria-expanded]="noteMenuOpen()"
+          >
+            <span class="note-picker-label">{{ selectedScopeNoteTitle() }}</span>
+            <span class="note-picker-chevron">▾</span>
+          </button>
+
+          @if (noteMenuOpen()) {
+            <div class="note-picker-menu" role="listbox" (click)="$event.stopPropagation()">
+              @for (note of notes(); track note.id) {
+                <button
+                  type="button"
+                  class="note-picker-option"
+                  [class.active]="selectedScopeNoteId() === note.id"
+                  (click)="selectScopeNote(note.id)"
+                >
+                  <span class="note-picker-option-title">{{ note.title || 'Untitled note' }}</span>
+                  @if (selectedScopeNoteId() === note.id) {
+                    <span class="note-picker-check">✓</span>
+                  }
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+
     <div class="composer-box">
       <textarea
         class="composer-input"
@@ -126,14 +182,14 @@
         (input)="onComposerInput($event)"
         (keydown)="onComposerKeyDown($event)"
         name="askQuery"
-        placeholder="Ask a question about your notes..."
+        [placeholder]="scope() === 'note' ? 'Ask a question about this note...' : 'Ask a question about your notes...'"
       ></textarea>
       <div class="composer-footer">
         <span class="composer-hint">Enter to send · Shift+Enter for new line</span>
         <button
           type="submit"
           class="send-btn"
-          [disabled]="!query().trim() || loading()"
+          [disabled]="!canSend()"
           aria-label="Send query"
         >
           <span>Send</span>
