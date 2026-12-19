@@ -11,6 +11,9 @@ import { Subscription } from 'rxjs';
 import { extractErrorMessage } from '../../shared/utils/error.util';
 import { renderMarkdown } from '../../shared/utils/markdown.util';
 import { AskDrawerComponent } from './ask-drawer/ask-drawer.component';
+import { DocumentBannerComponent } from './document-banner/document-banner.component';
+import { DocumentViewerComponent } from './document-viewer/document-viewer.component';
+import { UploadModalComponent } from './upload-modal/upload-modal.component';
 
 type MarkdownViewMode = 'write' | 'split' | 'preview';
 type FilterType = 'all' | ContentType;
@@ -20,7 +23,14 @@ const THEME_KEY = 'savenotes_theme';
 @Component({
   selector: 'app-notes-workspace',
   standalone: true,
-  imports: [FormsModule, RouterLink, AskDrawerComponent],
+  imports: [
+    FormsModule,
+    RouterLink,
+    AskDrawerComponent,
+    DocumentBannerComponent,
+    DocumentViewerComponent,
+    UploadModalComponent
+  ],
   templateUrl: './notes-workspace.component.html',
   styleUrl: './notes-workspace.component.css'
 })
@@ -80,6 +90,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   readonly markdownMode = signal<MarkdownViewMode>('split');
   readonly sidebarOpen = signal(false);
   readonly showDeleteModal = signal(false);
+  readonly showUploadModal = signal(false);
   readonly sizeMenuOpen = signal(false);
   readonly typeMenuOpen = signal(false);
   readonly darkMode = signal(false);
@@ -93,6 +104,11 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   readonly activeNote = computed(() => {
     const id = this.activeNoteId();
     return id ? (this.notes().find((n) => n.id === id) ?? null) : null;
+  });
+
+  readonly activeDocument = computed(() => {
+    const note = this.activeNote();
+    return note?.documents?.[0] ?? null;
   });
 
   readonly showEditor = computed(() => this.isCreatingNew() || this.activeNote() !== null);
@@ -594,7 +610,18 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     }
   }
 
+  onDocumentUploaded(note: Note): void {
+    this.showUploadModal.set(false);
+    this.isCreatingNew.set(false);
+    this.notes.update((list) => [note, ...list.filter((n) => n.id !== note.id)]);
+    this.pagination.update((p) => ({ ...p, total: p.total + 1 }));
+    this.selectNote(note);
+    this.toast.success('Document uploaded — extracting text & indexing for AI.');
+  }
+
   private applyIndexingStatus(event: NoteIndexingStatusEvent): void {
+    const target = this.notes().find((n) => n.id === event.noteId);
+
     this.notes.update((list) =>
       list.map((note) =>
         note.id === event.noteId && note.indexingStatus !== event.indexingStatus
@@ -602,6 +629,26 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
           : note
       )
     );
+
+    // For document notes, hydrate the newly extracted text and pageCount as soon as indexing finishes.
+    if (
+      target?.contentType === 'document' &&
+      (event.indexingStatus === 'completed' || event.indexingStatus === 'failed')
+    ) {
+      this.notesApi.getOne(event.noteId).subscribe({
+        next: (fresh) => {
+          const wasActive = this.activeNoteId() === fresh.id;
+          const hadUnsaved = this.hasUnsavedChanges();
+          this.notes.update((list) => list.map((n) => (n.id === fresh.id ? fresh : n)));
+          if (wasActive && !hadUnsaved) {
+            this.draftContent.set(fresh.content);
+          }
+        },
+        error: () => {
+          // Silent: user can still refresh manually if offline.
+        }
+      });
+    }
   }
 
   // Reloads the current page without the loading spinner, to pick up anything missed while offline.

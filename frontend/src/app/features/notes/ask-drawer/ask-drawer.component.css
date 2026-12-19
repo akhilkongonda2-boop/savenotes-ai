@@ -2,7 +2,7 @@
 .ask-fab {
   position: fixed;
   right: 24px;
-  bottom: 24px;
+  bottom: 72px;
   z-index: 750;
   display: inline-flex;
   align-items: center;
@@ -23,7 +23,6 @@
   transform: translateY(-2px);
   box-shadow: 0 14px 32px rgba(79, 70, 229, 0.48);
 }
-
 .ask-fab-icon {
   font-size: 1rem;
   line-height: 1;
@@ -594,7 +593,8 @@
   cursor: not-allowed;
 }
 
-/* Citation badges inside answers */
+/* Citation badges inside answers (::ng-deep needed because badges are injected via innerHTML) */
+:host ::ng-deep .cite-badge,
 .cite-badge {
   display: inline-grid;
   place-items: center;
@@ -613,9 +613,60 @@
   cursor: pointer;
 }
 
+:host ::ng-deep .cite-badge:hover,
 .cite-badge:hover {
   background: var(--accent);
   color: #fff;
+}
+
+/* Clickable citation chips under the answer */
+.cite-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.cite-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 9px 4px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.cite-chip:hover,
+.cite-chip.active {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.cite-chip-num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 0.68rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.cite-chip-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
 }
 
 /* Citation detail panel, docked above the composer */

@@ -29,6 +29,15 @@ export const NoteParamsSchema = Type.Object({
   id: Type.String({ format: "uuid" })
 });
 
+export const NoteDocumentSchema = Type.Object({
+  id: Type.String(),
+  originalFilename: Type.String(),
+  mimeType: Type.String(),
+  fileSize: Type.Union([Type.Integer(), Type.String()]),
+  pageCount: Type.Union([Type.Integer(), Type.Null()]),
+  extractionStatus: Type.String()
+});
+
 export const NoteSchema = Type.Object({
   id: Type.String(),
   title: Type.String(),
@@ -36,6 +45,7 @@ export const NoteSchema = Type.Object({
   contentType: ContentTypeSchema,
   indexingStatus: Type.String(),
   tags: Type.Array(Type.String()),
+  documents: Type.Optional(Type.Array(NoteDocumentSchema)),
   createdAt: Type.String({ format: "date-time" }),
   updatedAt: Type.String({ format: "date-time" })
 });

@@ -1,13 +1,24 @@
 import { Op } from "sequelize";
-import { Note } from "../../db/models";
+import { Document, Note } from "../../db/models";
 import { sequelize } from "../../db/sequelize";
 import { httpError } from "../../utils/http-error";
+import { logger } from "../../utils/logger";
 import { enqueueIndexingJob } from "../indexing/indexing-jobs";
+import { deleteObject } from "../storage/storage.service";
 import { CreateNoteBody, UpdateNoteBody } from "./notes.schema";
+
+const DOCUMENT_INCLUDE = {
+  model: Document,
+  as: "documents",
+  attributes: ["id", "originalFilename", "mimeType", "fileSize", "pageCount", "extractionStatus"]
+};
 
 // Always scoped by userId so one user can never read or change another user's notes.
 async function findOwnedNote(userId: string, noteId: string) {
-  const note = await Note.findOne({ where: { id: noteId, userId } });
+  const note = await Note.findOne({
+    where: { id: noteId, userId },
+    include: [DOCUMENT_INCLUDE]
+  });
 
   if (!note) {
     throw httpError("Note not found", 404);
@@ -30,6 +41,8 @@ export async function listNotes(userId: string, page = 1, limit = 20) {
   const offset = (page - 1) * limit;
   const { rows: notes, count: total } = await Note.findAndCountAll({
     where: { userId },
+    include: [DOCUMENT_INCLUDE],
+    distinct: true,
     order: [["updatedAt", "DESC"]],
     limit,
     offset
@@ -78,19 +91,60 @@ export async function updateNote(userId: string, noteId: string, data: UpdateNot
   return note;
 }
 
+async function cleanupStorageObjects(storageKeys: string[]): Promise<void> {
+  if (storageKeys.length === 0) {
+    return;
+  }
+
+  const results = await Promise.allSettled(storageKeys.map((key) => deleteObject(key)));
+  results.forEach((result, index) => {
+    if (result.status === "rejected") {
+      logger.warn(
+        { err: result.reason, storageKey: storageKeys[index] },
+        "Failed to delete document object from storage after note deletion"
+      );
+    }
+  });
+}
+
 export async function deleteNote(userId: string, noteId: string) {
   const note = await findOwnedNote(userId, noteId);
+  const docs = await Document.findAll({
+    where: { noteId: note.id },
+    attributes: ["storageKey"]
+  });
+
   await note.destroy();
+  await cleanupStorageObjects(docs.map((doc) => doc.storageKey));
 }
 
 export async function deleteNotesBulk(userId: string, ids: string[]) {
   const uniqueIds = [...new Set(ids)];
-  const deletedCount = await Note.destroy({
+  const ownedNotes = await Note.findAll({
     where: {
       id: { [Op.in]: uniqueIds },
+      userId
+    },
+    attributes: ["id"]
+  });
+
+  const ownedIds = ownedNotes.map((note) => note.id);
+  if (ownedIds.length === 0) {
+    return 0;
+  }
+
+  const docs = await Document.findAll({
+    where: { noteId: { [Op.in]: ownedIds } },
+    attributes: ["storageKey"]
+  });
+
+  const deletedCount = await Note.destroy({
+    where: {
+      id: { [Op.in]: ownedIds },
       userId
     }
   });
 
+  await cleanupStorageObjects(docs.map((doc) => doc.storageKey));
   return deletedCount;
 }

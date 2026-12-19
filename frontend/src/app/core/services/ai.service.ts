@@ -9,6 +9,7 @@ export interface AskCitation {
   noteId: string;
   noteTitle: string;
   chunkIndex: number;
+  pageNumber?: number | null;
   text: string;
   similarity: number;
 }

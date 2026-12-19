@@ -109,7 +109,7 @@
 
 /* Sidebar */
 .sidebar {
-  width: 360px;
+  width: 420px;
   background: var(--bg-surface);
   border-right: 1px solid var(--border);
   display: flex;
@@ -761,6 +761,7 @@
     top: 58px;
     bottom: 0;
     left: 0;
+    width: min(420px, 88vw);
     z-index: 500;
     transform: translateX(-100%);
     transition: transform 0.2s ease;
@@ -894,4 +895,67 @@
 .note-card.selected {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+.upload-trigger-btn {
+  width: 100%;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.upload-trigger-btn:hover {
+  background: var(--accent);
+  border-style: solid;
+  color: #fff;
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.doc-extracting-state {
+  margin: auto;
+  text-align: center;
+  max-width: 360px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.doc-extracting-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}
+
+.doc-extracting-state h4 {
+  margin: 0;
+  font-size: 0.96rem;
+  color: var(--text-primary);
+}
+
+.doc-extracting-state p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
 }

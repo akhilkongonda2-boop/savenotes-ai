@@ -18,12 +18,20 @@ const EnvSchema = Type.Object(
     AI_API_KEY: Type.String({ minLength: 1 }),
     AI_ENDPOINT: Type.String({ minLength: 1, default: "https://generativelanguage.googleapis.com/v1beta/openai/" }),
     AI_EMBEDDING_MODEL: Type.String({ minLength: 1, default: "gemini-embedding-001" }),
-    AI_MIN_SIMILARITY: Type.Number({ default: 0.7, minimum: 0, maximum: 1 }),
+    AI_MIN_SIMILARITY: Type.Number({ default: 0.55, minimum: 0, maximum: 1 }),
 
     // Groq key, used only for Ask AI chat completions. Optional, so the rest of
     // the app still starts without it; Ask AI returns 503 when it's missing.
     AI_CHAT_API_KEY: Type.Optional(Type.String({ minLength: 1 })),
-    AI_CHAT_MODEL: Type.String({ minLength: 1, default: "openai/gpt-oss-120b" })
+    AI_CHAT_MODEL: Type.String({ minLength: 1, default: "openai/gpt-oss-120b" }),
+
+    // Backblaze B2 (S3-compatible) storage for document uploads. Optional so the
+    // server still starts without it; document endpoints return 503 if missing.
+    B2_REGION: Type.Optional(Type.String({ minLength: 1 })),
+    B2_ENDPOINT: Type.Optional(Type.String({ minLength: 1 })),
+    B2_KEY_ID: Type.Optional(Type.String({ minLength: 1 })),
+    B2_APPLICATION_KEY: Type.Optional(Type.String({ minLength: 1 })),
+    B2_BUCKET_NAME: Type.Optional(Type.String({ minLength: 1 }))
   },
   { additionalProperties: true }
 );
@@ -36,8 +44,13 @@ const rawEnv = {
   AI_MIN_SIMILARITY: process.env.AI_MIN_SIMILARITY
     ? Number(process.env.AI_MIN_SIMILARITY)
     : undefined,
-  // Treat an empty AI_CHAT_API_KEY= line as "not set" instead of a validation error.
-  AI_CHAT_API_KEY: process.env.AI_CHAT_API_KEY || undefined
+  // Treat empty optional lines as "not set" instead of validation errors.
+  AI_CHAT_API_KEY: process.env.AI_CHAT_API_KEY || undefined,
+  B2_REGION: process.env.B2_REGION || undefined,
+  B2_ENDPOINT: process.env.B2_ENDPOINT || undefined,
+  B2_KEY_ID: process.env.B2_KEY_ID || undefined,
+  B2_APPLICATION_KEY: process.env.B2_APPLICATION_KEY || undefined,
+  B2_BUCKET_NAME: process.env.B2_BUCKET_NAME || undefined
 };
 const convertedEnv= Value.Default(EnvSchema, rawEnv);
 

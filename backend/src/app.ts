@@ -7,6 +7,7 @@ import { env } from "./config/env";
 import { aiRoutes } from "./modules/ai/ai.routes";
 import { authRoutes } from "./modules/auth/auth.routes";
 import { notesRoutes } from "./modules/notes/notes.routes";
+import { storageRoutes } from "./modules/storage/storage.routes";
 import { registerRealtimeRoutes } from "./modules/realtime/realtime.routes";
 import { logger } from "./utils/logger";
 import { registerRoutes } from "./utils/register-routes";
@@ -58,6 +59,7 @@ export async function buildApp() {
   registerRoutes(app, authRoutes);
   registerRoutes(app, notesRoutes);
   registerRoutes(app, aiRoutes);
+  registerRoutes(app, storageRoutes);
 
   await app.register(websocket);
   await registerRealtimeRoutes(app);

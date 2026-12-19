@@ -2,6 +2,15 @@ export type ContentType = 'text' | 'markdown' | 'code_snippet' | 'document';
 
 export type IndexingStatus = 'pending' | 'processing' | 'completed' | 'failed';
 
+export interface NoteDocument {
+  id: string;
+  originalFilename: string;
+  mimeType: string;
+  fileSize: number | string;
+  pageCount: number | null;
+  extractionStatus: IndexingStatus;
+}
+
 export interface Note {
   id: string;
   title: string;
@@ -9,6 +18,7 @@ export interface Note {
   contentType: ContentType;
   indexingStatus: IndexingStatus;
   tags: string[];
+  documents?: NoteDocument[];
   createdAt: string;
   updatedAt: string;
 }

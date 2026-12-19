@@ -58,6 +58,15 @@
           }
         </div>
 
+        <button
+          type="button"
+          class="upload-trigger-btn"
+          (click)="showUploadModal.set(true)"
+        >
+          <span>↑</span>
+          <span>Upload PDF or TXT</span>
+        </button>
+
         <input
           type="search"
           class="sidebar-filter-input"
@@ -71,7 +80,8 @@
             { value: 'all', label: 'All' },
             { value: 'text', label: 'Text' },
             { value: 'markdown', label: 'Markdown' },
-            { value: 'code_snippet', label: 'Code' }
+            { value: 'code_snippet', label: 'Code' },
+            { value: 'document', label: 'Docs' }
           ]; track item.value) {
             <button
               type="button"
@@ -253,9 +263,14 @@
           <div class="empty-icon">✦</div>
           <h2>Your AI-ready notes workspace</h2>
           <p>Create a note to automatically chunk and index it for semantic search.</p>
-          <button type="button" class="primary-btn" (click)="startNewNote()">
-            + Create your first note
-          </button>
+          <div class="empty-actions">
+            <button type="button" class="primary-btn" (click)="startNewNote()">
+              + Create your first note
+            </button>
+            <button type="button" class="ghost-btn" (click)="showUploadModal.set(true)">
+              ↑ Upload PDF / TXT
+            </button>
+          </div>
         </div>
       } @else {
         <!-- Editor Toolbar -->
@@ -385,30 +400,49 @@
           </div>
         </div>
 
+        <!-- Document Info Banner -->
+        @if (!isCreatingNew() && activeNote(); as note) {
+          @if (activeDocument(); as doc) {
+            <app-document-banner
+              [document]="doc"
+              [indexingStatus]="note.indexingStatus"
+            />
+          }
+        }
+
         <!-- Content Editor Area -->
         <div
           class="editor-body"
           [class.md-split]="draftContentType() === 'markdown' && markdownMode() === 'split'"
         >
-          @if (draftContentType() !== 'markdown' || markdownMode() !== 'preview') {
-            <textarea
-              class="content-textarea"
-              [class.code-editor]="draftContentType() === 'code_snippet'"
-              [ngModel]="draftContent()"
-              (ngModelChange)="draftContent.set($event)"
-              [placeholder]="
-                draftContentType() === 'code_snippet'
-                  ? '// Paste or write your code snippet...'
-                  : draftContentType() === 'markdown'
-                    ? '# Write in Markdown...\n\nUse **bold**, `code`, lists, and headings.'
-                    : 'Start writing your note...'
-              "
-              spellcheck="false"
-            ></textarea>
-          }
+          @if (draftContentType() === 'document') {
+            @if (activeDocument(); as doc) {
+              <app-document-viewer
+                [document]="doc"
+                [indexingStatus]="activeNote()?.indexingStatus ?? 'pending'"
+              />
+            }
+          } @else {
+            @if (draftContentType() !== 'markdown' || markdownMode() !== 'preview') {
+              <textarea
+                class="content-textarea"
+                [class.code-editor]="draftContentType() === 'code_snippet'"
+                [ngModel]="draftContent()"
+                (ngModelChange)="draftContent.set($event)"
+                [placeholder]="
+                  draftContentType() === 'code_snippet'
+                    ? '// Paste or write your code snippet...'
+                    : draftContentType() === 'markdown'
+                      ? '# Write in Markdown...\n\nUse **bold**, `code`, lists, and headings.'
+                      : 'Start writing your note...'
+                "
+                spellcheck="false"
+              ></textarea>
+            }
 
-          @if (draftContentType() === 'markdown' && markdownMode() !== 'write') {
-            <div class="md-preview-pane md-preview" [innerHTML]="markdownPreviewHtml()"></div>
+            @if (draftContentType() === 'markdown' && markdownMode() !== 'write') {
+              <div class="md-preview-pane md-preview" [innerHTML]="markdownPreviewHtml()"></div>
+            }
           }
         </div>
       }
@@ -452,9 +486,18 @@
   </div>
 }
 
+<!-- Upload Document Modal -->
+@if (showUploadModal()) {
+  <app-upload-modal
+    (closed)="showUploadModal.set(false)"
+    (uploaded)="onDocumentUploaded($event)"
+  />
+}
+
 <!-- Floating Ask AI Bot & Slide-over Drawer -->
 <app-ask-drawer
   [notes]="notes()"
   [activeNoteId]="activeNoteId()"
   (selectNoteId)="selectNoteById($event)"
 />
+

@@ -1,0 +1,33 @@
+<div class="doc-banner">
+  <div class="doc-banner-left">
+    <span class="doc-ext" [class.ext-pdf]="isPdf()" [class.ext-txt]="!isPdf()">
+      {{ isPdf() ? 'PDF' : 'TXT' }}
+    </span>
+    <div class="doc-meta">
+      <span class="doc-filename" [title]="document().originalFilename">
+        {{ document().originalFilename }}
+      </span>
+      <div class="doc-sub">
+        <span>{{ formattedSize() }}</span>
+        @if (document().pageCount) {
+          <span>·</span>
+          <span>{{ document().pageCount }} {{ document().pageCount === 1 ? 'page' : 'pages' }}</span>
+        }
+        <span>·</span>
+        <span class="doc-stage" [class]="'doc-stage stage-' + indexingStatus()">
+          {{ statusText() }}
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <button
+    type="button"
+    class="doc-download-btn"
+    [disabled]="downloading()"
+    (click)="download()"
+  >
+    <span>↓</span>
+    <span>{{ downloading() ? 'Preparing...' : 'Download' }}</span>
+  </button>
+</div>

@@ -11,6 +11,7 @@ export const AskCitationSchema = Type.Object({
   noteId: Type.String(),
   noteTitle: Type.String(),
   chunkIndex: Type.Integer(),
+  pageNumber: Type.Union([Type.Integer(), Type.Null()]),
   text: Type.String(),
   similarity: Type.Number()
 });

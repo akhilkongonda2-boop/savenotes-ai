@@ -1,12 +1,14 @@
 import { randomUUID } from "crypto";
 import cron, { ScheduledTask } from "node-cron";
-import { QueryTypes } from "sequelize";
+import { Op, QueryTypes } from "sequelize";
 import { env } from "../../config/env";
-import { EmbeddingJob, Note, NoteChunk } from "../../db/models";
+import { Document, EmbeddingJob, Note, NoteChunk } from "../../db/models";
 import { sequelize } from "../../db/sequelize";
 import { logger } from "../../utils/logger";
-import { ChunkInput, chunkNote } from "./chunker";
+import { ChunkInput, chunkNote, chunkPages } from "./chunker";
 import { EmbeddingError, embedTexts } from "./embedding.client";
+import { ExtractedPage, ExtractionError, extractDocumentText } from "../storage/document-extract";
+import { getObjectBuffer } from "../storage/storage.service";
 import { emitNoteIndexingStatus } from "../realtime/ws-hub";
 
 // Six fields: seconds first, so this runs every 15 seconds.
@@ -23,6 +25,7 @@ interface Claim {
   jobId: string;
   noteId: string;
   userId: string;
+  contentType: string;
   attempts: number;
   maxAttempts: number;
   token: string;
@@ -88,7 +91,7 @@ async function claimJobs(limit: number): Promise<ClaimResult> {
       { replacements: { limit }, type: QueryTypes.SELECT, transaction }
     );
 
-    let owners = new Map<string, string>();
+    let owners = new Map<string, { userId: string; contentType: string }>();
 
     if (rows.length > 0) {
       const noteIds = rows.map((row) => row.note_id);
@@ -100,17 +103,20 @@ async function claimJobs(limit: number): Promise<ClaimResult> {
 
       const notes = await Note.findAll({
         where: { id: noteIds },
-        attributes: ["id", "userId"],
+        attributes: ["id", "userId", "contentType"],
         transaction
       });
-      owners = new Map(notes.map((note) => [note.id, note.userId]));
+      owners = new Map(
+        notes.map((note) => [note.id, { userId: note.userId, contentType: note.contentType }])
+      );
     }
 
     return {
       claims: rows.map((row) => ({
         jobId: row.id,
         noteId: row.note_id,
-        userId: owners.get(row.note_id) ?? "",
+        userId: owners.get(row.note_id)?.userId ?? "",
+        contentType: owners.get(row.note_id)?.contentType ?? "text",
         attempts: row.attempts,
         maxAttempts: row.max_attempts,
         token: row.processing_token
@@ -154,7 +160,7 @@ async function saveIndex(claim: Claim, chunks: ChunkInput[], vectors: number[][]
           chunkIndex: chunk.chunkIndex,
           chunkText: chunk.chunkText,
           tokenCount: chunk.tokenCount,
-          pageNumber: null
+          pageNumber: chunk.pageNumber ?? null
         })),
         { transaction }
       );
@@ -197,7 +203,8 @@ function backoffMs(attempts: number): number {
 // If the token no longer matches, the note was edited, and the edit has already
 // set the job to pending. In that case this function does not touch the job.
 async function recordFailure(claim: Claim, error: unknown): Promise<void> {
-  const retryable = error instanceof EmbeddingError ? error.retryable : true;
+  const retryable =
+    error instanceof EmbeddingError || error instanceof ExtractionError ? error.retryable : true;
   const message = error instanceof Error ? error.message : String(error);
 
   const newStatus = await sequelize.transaction(async (transaction) => {
@@ -229,6 +236,15 @@ async function recordFailure(claim: Claim, error: unknown): Promise<void> {
         { indexingStatus: "pending" },
         { where: { id: claim.noteId }, transaction }
       );
+      // A completed extraction stays completed: the text is already saved and the next
+      // attempt will skip the download.
+      await Document.update(
+        { extractionStatus: "pending" },
+        {
+          where: { noteId: claim.noteId, extractionStatus: { [Op.ne]: "completed" } },
+          transaction
+        }
+      );
       return "pending" as const;
     }
 
@@ -241,6 +257,13 @@ async function recordFailure(claim: Claim, error: unknown): Promise<void> {
       { indexingStatus: "failed" },
       { where: { id: claim.noteId }, transaction }
     );
+    await Document.update(
+      { extractionStatus: "failed" },
+      {
+        where: { noteId: claim.noteId, extractionStatus: { [Op.ne]: "completed" } },
+        transaction
+      }
+    );
     return "failed" as const;
   });
 
@@ -251,15 +274,81 @@ async function recordFailure(claim: Claim, error: unknown): Promise<void> {
 }
 
 // Runs outside any transaction, because embedding calls can take a long time.
+// Downloads a document from storage, extracts its text, and saves that text to the note.
+// Returns { ok: false } if the note was edited meanwhile, in which case nothing is saved.
+async function extractDocument(
+  claim: Claim
+): Promise<{ ok: boolean; pages: ExtractedPage[] | null }> {
+  const doc = await Document.findOne({ where: { noteId: claim.noteId } });
+  if (!doc) {
+    throw new ExtractionError("Document record is missing");
+  }
+
+  // Extraction already finished on an earlier attempt, and its text is saved on the note.
+  // Skip the download and go straight to chunking and embedding.
+  if (doc.extractionStatus === "completed") {
+    return { ok: true, pages: null };
+  }
+
+  await Document.update({ extractionStatus: "processing" }, { where: { id: doc.id } });
+
+  const buffer = await getObjectBuffer(doc.storageKey);
+  const { text, pageCount, pages } = await extractDocumentText(buffer, doc.mimeType);
+
+  const saved = await sequelize.transaction(async (transaction) => {
+    // Same fencing check as saveIndex: an edit clears the token, so a stale result is dropped.
+    const job = await EmbeddingJob.findOne({
+      where: { id: claim.jobId, processingToken: claim.token },
+      lock: transaction.LOCK.UPDATE,
+      transaction
+    });
+
+    if (!job) {
+      return false;
+    }
+
+    await Note.update({ content: text }, { where: { id: claim.noteId }, transaction });
+    await Document.update(
+      { extractionStatus: "completed", pageCount },
+      { where: { id: doc.id }, transaction }
+    );
+
+    return true;
+  });
+
+  return { ok: saved, pages: saved ? pages : null };
+}
+
 async function processClaim(claim: Claim): Promise<void> {
   try {
-    const note = await Note.findByPk(claim.noteId);
+    let note = await Note.findByPk(claim.noteId);
 
     if (!note) {
       return;
     }
 
-    const chunks = await chunkNote(note.content, note.contentType);
+    let extractedPages: ExtractedPage[] | null = null;
+
+    if (note.contentType === "document") {
+      const extracted = await extractDocument(claim);
+
+      if (!extracted.ok) {
+        logger.info({ jobId: claim.jobId, noteId: claim.noteId }, "Note changed during extraction; discarded result");
+        return;
+      }
+
+      extractedPages = extracted.pages;
+
+      // Reload so chunking sees the extracted text, not the empty placeholder.
+      note = await Note.findByPk(claim.noteId);
+      if (!note) {
+        return;
+      }
+    }
+
+    const chunks = extractedPages
+      ? await chunkPages(extractedPages, note.contentType)
+      : await chunkNote(note.content, note.contentType);
     const title = note.title?.trim();
     const textsToEmbed = chunks.map((chunk) =>
       title ? `Note Title: ${title}\nContent: ${chunk.chunkText}` : chunk.chunkText
@@ -293,13 +382,17 @@ export async function runIndexingTick(): Promise<number> {
     emitNoteIndexingStatus(claim.userId, claim.noteId, "processing");
   }
 
-  await Promise.all(
-    claims.map((claim) =>
-      processClaim(claim).catch((error) => {
-        logger.error({ err: error, jobId: claim.jobId }, "Could not record indexing result");
-      })
-    )
-  );
+  const runClaim = (claim: Claim) =>
+    processClaim(claim).catch((error) => {
+      logger.error({ err: error, jobId: claim.jobId }, "Could not record indexing result");
+    });
+
+  // Text notes run in parallel. Documents run one at a time, so only one file is in memory at once.
+  await Promise.all(claims.filter((claim) => claim.contentType !== "document").map(runClaim));
+
+  for (const claim of claims.filter((claim) => claim.contentType === "document")) {
+    await runClaim(claim);
+  }
 
   return claims.length;
 }

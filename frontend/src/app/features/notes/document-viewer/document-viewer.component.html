@@ -1,0 +1,22 @@
+<div class="doc-viewer">
+  @if (indexingStatus() === 'failed') {
+    <div class="doc-viewer-notice">
+      Text couldn't be extracted from this file, so Ask AI can't search it. You can still view or download the original.
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="doc-viewer-state">Loading preview...</div>
+  } @else if (error()) {
+    <div class="doc-viewer-state">
+      <p>{{ error() }}</p>
+      <button type="button" class="ghost-btn" (click)="reload()">Try again</button>
+    </div>
+  } @else if (previewUrl(); as url) {
+    <iframe
+      class="doc-viewer-frame"
+      [src]="url"
+      [title]="document().originalFilename"
+    ></iframe>
+  }
+</div>

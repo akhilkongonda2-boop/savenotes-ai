@@ -15,12 +15,12 @@ const MAX_CONTEXT_CHUNKS = 8;
 const MAX_CONTEXT_TOKENS = 3000;
 const CHAT_TIMEOUT_MS = 45_000;
 const CHAT_MAX_COMPLETION_TOKENS = 1024;
-
 interface RetrievedChunkRow {
   chunk_id: string;
   note_id: string;
   note_title: string | null;
   chunk_index: number;
+  page_number: number | null;
   chunk_text: string;
   token_count: number | null;
   similarity: number;
@@ -109,6 +109,18 @@ async function requestChatCompletion(systemPrompt: string, userPrompt: string): 
   return content;
 }
 
+function toCitation(label: number, row: RetrievedChunkRow): AskCitation {
+  return {
+    label,
+    noteId: row.note_id,
+    noteTitle: row.note_title?.trim() || "Untitled note",
+    chunkIndex: row.chunk_index,
+    pageNumber: row.page_number ?? null,
+    text: row.chunk_text,
+    similarity: Math.round(Number(row.similarity) * 10000) / 10000
+  };
+}
+
 function buildSourcesFromCitations(
   rawAnswer: string,
   labelMap: Map<number, RetrievedChunkRow>
@@ -116,8 +128,14 @@ function buildSourcesFromCitations(
   const citedLabels: number[] = [];
   const seenLabels = new Set<number>();
 
+  // Convert look-alike brackets around a label (【1】, 〔1〕, ［1］) to ASCII [1] first.
+  const asciiLabels = rawAnswer.replace(
+    /[【〔［]\s*(\d+(?:\s*,\s*\d+)*)\s*[】〕］]/g,
+    "[$1]"
+  );
+
   // Remove other citation styles the model may invent, such as 【1†L3-L9】.
-  const withoutForeignCitations = rawAnswer.replace(/【[^】]*】/g, "");
+  const withoutForeignCitations = asciiLabels.replace(/【[^】]*】/g, "");
 
   // Keep only labels that exist in our server-side map. A group like [2, 3]
   // is rewritten as [2][3], so the frontend only has to handle single markers.
@@ -141,17 +159,7 @@ function buildSourcesFromCitations(
   );
 
   // One citation per cited excerpt, in the order the answer first cites them.
-  const citations: AskCitation[] = citedLabels.map((label) => {
-    const row = labelMap.get(label)!;
-    return {
-      label,
-      noteId: row.note_id,
-      noteTitle: row.note_title?.trim() || "Untitled note",
-      chunkIndex: row.chunk_index,
-      text: row.chunk_text,
-      similarity: Math.round(Number(row.similarity) * 10000) / 10000
-    };
-  });
+  const citations: AskCitation[] = citedLabels.map((label) => toCitation(label, labelMap.get(label)!));
 
   return {
     answer: cleanedAnswer.trim(),
@@ -179,6 +187,7 @@ export async function askNotes(
        nc.note_id,
        n.title AS note_title,
        nc.chunk_index,
+       nc.page_number,
        nc.chunk_text,
        nc.token_count,
        1 - (ne.embedding <=> CAST(:queryVector AS vector)) AS similarity
@@ -222,36 +231,38 @@ export async function askNotes(
     const label = index + 1;
     labelMap.set(label, chunk);
     const title = chunk.note_title?.trim() || "Untitled note";
-    contextBlocks.push(`[${label}] Title: ${title}\n${chunk.chunk_text}`);
+    const pageSuffix = chunk.page_number ? ` (Page ${chunk.page_number})` : "";
+    contextBlocks.push(`[${label}] Title: ${title}${pageSuffix}\n${chunk.chunk_text}`);
   });
 
   const systemPrompt = [
-    "You are SaveNotes AI, a helpful assistant that answers questions using only the user's note excerpts provided below.",
-    "Rules:",
-    "- Base your answer strictly on the provided excerpts. Do not use outside knowledge and do not invent facts.",
-    "- After each statement that comes from an excerpt, cite it with its number in square brackets, e.g. [1] or [2, 3].",
-    "- Use only the square-bracket number format. Never use other citation styles such as 【…】, (source: …) or footnotes.",
-    "- If the excerpts do not contain the answer, say that the notes don't cover it. Do not guess.",
-    "- Keep the answer concise and clear."
+    "You are SaveNotes AI, a helpful assistant that answers questions using the user's note excerpts provided below.",
+    "",
+    "CITATION RULES:",
+    "1. Use only the provided context to answer.",
+    "2. Every factual claim derived from the context must have an inline citation.",
+    "3. Use the citation labels provided with each chunk.",
+    "",
+    "Example:",
+    "Modularization divides a system into smaller, manageable modules [1].",
+    "",
+    "4. If multiple sources support a claim, use [1][2].",
+    "5. Never invent citation labels.",
+    "6. If the context doesn't contain the answer, clearly state that the information is unavailable.",
+    "7. Cite only sources that support the claim. If a claim has no supporting source, do not attach an unrelated citation.",
+    "8. Write each source as its own bracket, e.g. [1], [3], [7]. Use only the exact labels provided.",
+    "9. Every citation must use ASCII square brackets: [1], [2], [3]. Never use Unicode brackets such as 【1】 or 〔1〕. Check every citation's format before answering, and correct any invalid one.",
+    "",
+    "Never use other citation styles such as 【…】, (source: …) or footnotes. Keep the answer concise and clear."
   ].join("\n");
 
-  const userPrompt = `Question:\n${trimmed}\n\nNote Excerpts:\n${contextBlocks.join("\n\n---\n\n")}`;
+  // Repeat the citation rule next to the excerpts; models follow nearby instructions more reliably.
+  const userPrompt = `Question:\n${trimmed}\n\nNote Excerpts:\n${contextBlocks.join("\n\n---\n\n")}\n\nReminder: end every sentence or bullet that uses an excerpt with its [n] marker(s).`;
 
   const result = buildSourcesFromCitations(
     await requestChatCompletion(systemPrompt, userPrompt),
     labelMap
   );
-
-  // No excerpt was cited, so the notes don't answer the question. Return a fixed
-  // message and no sources, instead of the model's text or a forced citation.
-  if (result.citations.length === 0) {
-    return {
-      answer: noteId
-        ? "I couldn't find anything about that in this note."
-        : "I couldn't find anything about that in your notes.",
-      citations: []
-    };
-  }
 
   return result;
 }

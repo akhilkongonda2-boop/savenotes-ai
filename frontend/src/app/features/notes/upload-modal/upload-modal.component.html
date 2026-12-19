@@ -1,0 +1,136 @@
+<div class="upload-backdrop" (click)="!busy() && closed.emit()">
+  <div class="upload-card" role="dialog" aria-modal="true" aria-label="Upload document" (click)="$event.stopPropagation()">
+    <header class="upload-head">
+      <div class="upload-head-title">
+        <span class="upload-head-icon">↑</span>
+        <div>
+          <h3>Upload document</h3>
+          <p>PDF or TXT · Text is extracted and indexed for Ask AI automatically</p>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="upload-close-btn"
+        [disabled]="busy()"
+        (click)="closed.emit()"
+        aria-label="Close upload modal"
+      >
+        ×
+      </button>
+    </header>
+
+    <div class="upload-body">
+      @if (!selectedFile()) {
+        <label
+          class="dropzone"
+          [class.dragging]="isDragging()"
+          (dragover)="onDragOver($event)"
+          (dragleave)="onDragLeave($event)"
+          (drop)="onDrop($event)"
+        >
+          <input
+            type="file"
+            class="file-input"
+            accept=".pdf,.txt,application/pdf,text/plain"
+            (change)="onFileInputChange($event)"
+          />
+          <div class="dropzone-icon">📄</div>
+          <span class="dropzone-primary">Drop a PDF or TXT here, or tap to browse</span>
+          <span class="dropzone-sub">PDF up to 15 MB · TXT up to 2 MB</span>
+        </label>
+      } @else {
+        <div class="file-preview">
+          <span
+            class="file-ext-badge"
+            [class.ext-pdf]="resolvedMimeType() === 'application/pdf'"
+            [class.ext-txt]="resolvedMimeType() === 'text/plain'"
+          >
+            {{ resolvedMimeType() === 'application/pdf' ? 'PDF' : 'TXT' }}
+          </span>
+          <div class="file-preview-meta">
+            <span class="file-preview-name">{{ selectedFile()!.name }}</span>
+            <span class="file-preview-size">{{ formatSize(selectedFile()!.size) }}</span>
+          </div>
+          @if (!busy()) {
+            <button type="button" class="change-file-btn" (click)="clearFile()">Change</button>
+          }
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="uploadNoteTitle">Note title</label>
+          <input
+            id="uploadNoteTitle"
+            type="text"
+            class="field-input"
+            [ngModel]="title()"
+            (ngModelChange)="title.set($event)"
+            [disabled]="busy()"
+            maxlength="255"
+            placeholder="Title for this document..."
+          />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="uploadTagInput">Tags (optional)</label>
+          <div class="upload-tags-wrap">
+            @for (tag of tags(); track tag) {
+              <span class="upload-tag-chip">
+                #{{ tag }}
+                @if (!busy()) {
+                  <button type="button" (click)="removeTag(tag)" aria-label="Remove tag">×</button>
+                }
+              </span>
+            }
+            <input
+              id="uploadTagInput"
+              type="text"
+              class="upload-tag-input"
+              [ngModel]="tagInput()"
+              (ngModelChange)="tagInput.set($event)"
+              (keydown)="onTagKeyDown($event)"
+              (blur)="addTag()"
+              [disabled]="busy()"
+              placeholder="+ add tag (Enter)"
+            />
+          </div>
+        </div>
+      }
+
+      @if (busy()) {
+        <div class="progress-card">
+          <div class="progress-top">
+            <span class="progress-label">{{ stageLabel() }}</span>
+            @if (stage() === 'uploading') {
+              <span class="progress-pct">{{ progress() }}%</span>
+            }
+          </div>
+          <div class="progress-track">
+            <div
+              class="progress-fill"
+              [class.indeterminate]="stage() !== 'uploading'"
+              [style.width.%]="stage() === 'uploading' ? progress() : 100"
+            ></div>
+          </div>
+        </div>
+      }
+
+      @if (error()) {
+        <div class="upload-error" role="alert">{{ error() }}</div>
+      }
+    </div>
+
+    <footer class="upload-footer">
+      <button type="button" class="cancel-btn" [disabled]="busy()" (click)="closed.emit()">
+        Cancel
+      </button>
+      <button
+        type="button"
+        class="submit-btn"
+        [disabled]="!selectedFile() || busy()"
+        (click)="upload()"
+      >
+        {{ busy() ? 'Uploading...' : 'Upload & Index' }}
+      </button>
+    </footer>
+  </div>
+</div>

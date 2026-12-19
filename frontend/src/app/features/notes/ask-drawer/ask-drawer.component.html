@@ -70,6 +70,22 @@
             }
 
             @if (msg.citations && msg.citations.length > 0) {
+              <div class="cite-chips">
+                @for (cite of msg.citations; track cite.label) {
+                  <button
+                    type="button"
+                    class="cite-chip"
+                    [class.active]="activeCitation()?.label === cite.label && activeCitation()?.noteId === cite.noteId"
+                    (click)="selectCitation(cite)"
+                  >
+                    <span class="cite-chip-num">{{ cite.label }}</span>
+                    <span class="cite-chip-meta">
+                      {{ cite.noteTitle }}@if (cite.pageNumber) { · p. {{ cite.pageNumber }} }
+                    </span>
+                  </button>
+                }
+              </div>
+
               <div class="source-list">
                 <span class="source-heading">Matched notes</span>
                 @for (card of noteCards(msg); track card.noteId) {
@@ -102,7 +118,9 @@
     <div class="citation-panel" role="dialog" aria-label="Citation">
       <div class="citation-head">
         <span class="cite-badge">{{ cite.label }}</span>
-        <span class="citation-title">{{ cite.noteTitle }}</span>
+        <span class="citation-title">
+          {{ cite.noteTitle }}@if (cite.pageNumber) { · p. {{ cite.pageNumber }} }
+        </span>
         <button type="button" class="drawer-icon-btn" (click)="closeCitation()" aria-label="Close citation">
           Close
         </button>

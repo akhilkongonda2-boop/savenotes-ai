@@ -9,6 +9,7 @@ export interface ChunkInput {
   chunkIndex: number;
   chunkText: string;
   tokenCount: number;
+  pageNumber?: number | null;
 }
 
 // Rough estimate: ~4 characters per token. Good enough for sizing chunks and
@@ -48,6 +49,29 @@ export async function chunkNote(content: string, contentType: ContentType): Prom
     .map((chunkText, chunkIndex) => ({
       chunkIndex,
       chunkText,
-      tokenCount: estimateTokens(chunkText)
+      tokenCount: estimateTokens(chunkText),
+      pageNumber: null
     }));
+}
+
+export async function chunkPages(
+  pages: { pageNumber: number; text: string }[],
+  contentType: ContentType
+): Promise<ChunkInput[]> {
+  const result: ChunkInput[] = [];
+  let nextIndex = 0;
+
+  for (const page of pages) {
+    const pageChunks = await chunkNote(page.text, contentType);
+    for (const chunk of pageChunks) {
+      result.push({
+        chunkIndex: nextIndex++,
+        chunkText: chunk.chunkText,
+        tokenCount: chunk.tokenCount,
+        pageNumber: page.pageNumber
+      });
+    }
+  }
+
+  return result;
 }

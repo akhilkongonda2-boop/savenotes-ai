@@ -225,6 +225,10 @@ export class AskDrawerComponent {
     this.activeCitation.set(msg.citations?.find((c) => c.label === label) ?? null);
   }
 
+  selectCitation(citation: AskCitation): void {
+    this.activeCitation.set(citation);
+  }
+
   closeCitation(): void {
     this.activeCitation.set(null);
   }
