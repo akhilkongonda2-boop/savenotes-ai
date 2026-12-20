@@ -8,13 +8,16 @@ import { aiRoutes } from "./modules/ai/ai.routes";
 import { authRoutes } from "./modules/auth/auth.routes";
 import { notesRoutes } from "./modules/notes/notes.routes";
 import { storageRoutes } from "./modules/storage/storage.routes";
+import { demoRoutes } from "./modules/demo/demo.routes";
 import { registerRealtimeRoutes } from "./modules/realtime/realtime.routes";
 import { logger } from "./utils/logger";
 import { registerRoutes } from "./utils/register-routes";
 
 export async function buildApp() {
   const app = Fastify({
-    logger: false
+    logger: false,
+    // Render sits behind a proxy. Trust its X-Forwarded-For header so the demo rate limit sees real visitor IPs.
+    trustProxy: true
   });
 
   app.setErrorHandler((error: FastifyError, _request, reply) => {
@@ -60,6 +63,7 @@ export async function buildApp() {
   registerRoutes(app, notesRoutes);
   registerRoutes(app, aiRoutes);
   registerRoutes(app, storageRoutes);
+  registerRoutes(app, demoRoutes);
 
   await app.register(websocket);
   await registerRealtimeRoutes(app);

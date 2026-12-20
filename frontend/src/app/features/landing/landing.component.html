@@ -1,0 +1,173 @@
+<div class="landing">
+  <header class="nav">
+    <a class="brand" routerLink="/">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span class="brand-name">SaveNotes AI</span>
+    </a>
+    <nav class="nav-actions" aria-label="Account">
+      <a class="nav-link" routerLink="/login">Log in</a>
+      <a class="btn btn-primary btn-small" routerLink="/register">Get started free</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <span class="eyebrow">Your notes, answered with sources</span>
+    <h1>Ask your notes anything.<br />Get answers you can check.</h1>
+    <p class="hero-sub">
+      SaveNotes AI finds the passages that matter, writes a clear answer, and points to the exact
+      note and page behind every claim.
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" routerLink="/register">Start with your own notes</a>
+      <a class="btn btn-ghost" href="#try">Try the live demo</a>
+    </div>
+    <ul class="hero-proof">
+      <li>No sign-up needed to try</li>
+      <li>Answers cite the exact note</li>
+      <li>Works with PDFs and text files</li>
+    </ul>
+  </section>
+
+  <section class="demo" id="try" aria-labelledby="demo-title">
+    <div class="demo-card">
+      <div class="demo-head">
+        <span class="live-badge"><span class="live-dot" aria-hidden="true"></span>Live demo</span>
+        <h2 id="demo-title">Ask our sample developer notes</h2>
+        <p>
+          These notes cover git, APIs, Postgres, caching, incidents and Docker. Pick a question or
+          type your own.
+        </p>
+      </div>
+
+      <div class="sample-row" role="list" aria-label="Sample questions">
+        @for (q of sampleQuestions; track q) {
+          <button
+            type="button"
+            class="sample-chip"
+            role="listitem"
+            [disabled]="loading()"
+            (click)="ask(q)"
+          >
+            {{ q }}
+          </button>
+        }
+      </div>
+
+      <form class="ask-box" (ngSubmit)="ask()">
+        <input
+          type="text"
+          name="question"
+          class="ask-input"
+          [ngModel]="question()"
+          (ngModelChange)="question.set($event)"
+          [maxlength]="maxLength"
+          [disabled]="loading()"
+          placeholder="Ask about git, APIs, Postgres, caching..."
+          aria-label="Ask a question about the sample notes"
+        />
+        <button type="submit" class="btn btn-primary ask-submit" [disabled]="!canAsk()">
+          {{ loading() ? 'Searching...' : 'Ask' }}
+        </button>
+      </form>
+
+      @if (error()) {
+        <p class="demo-error" role="alert">{{ error() }}</p>
+      }
+
+      @if (loading()) {
+        <div class="thinking" role="status">
+          <span class="thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+          Searching the sample notes...
+        </div>
+      }
+
+      @for (answer of answers(); track answer.id) {
+        <article class="answer-card">
+          <p class="answer-question">
+            <span class="q-label">Q</span>{{ answer.question }}
+          </p>
+          <div class="answer-body" [innerHTML]="answer.html"></div>
+
+          @if (answer.citations.length > 0) {
+            <div class="sources">
+              <span class="sources-label">Sources</span>
+              <div class="source-chips">
+                @for (cite of answer.citations; track cite.label) {
+                  <button
+                    type="button"
+                    class="source-chip"
+                    [class.active]="expandedCitation(answer)?.label === cite.label"
+                    [attr.aria-expanded]="expandedCitation(answer)?.label === cite.label"
+                    (click)="toggleSource(answer.id, cite.label)"
+                  >
+                    <span class="source-num">{{ cite.label }}</span>
+                    <span class="source-title">{{ cite.noteTitle }}</span>
+                    @if (cite.pageNumber) {
+                      <span class="source-page">p. {{ cite.pageNumber }}</span>
+                    }
+                  </button>
+                }
+              </div>
+
+              @if (expandedCitation(answer); as open) {
+                <blockquote class="source-excerpt">
+                  <span class="excerpt-title">From "{{ open.noteTitle }}"</span>
+                  {{ open.text }}
+                </blockquote>
+              }
+            </div>
+          }
+        </article>
+      }
+
+      @if (answers().length === 0 && !loading()) {
+        <p class="demo-empty">Your answer and its sources will appear here.</p>
+      }
+
+      @if (showSignupNudge()) {
+        <div class="nudge">
+          <div>
+            <h3>Like what you see?</h3>
+            <p>Create a free account and ask questions across your own notes, PDFs and text files.</p>
+          </div>
+          <a class="btn btn-primary" routerLink="/register">Create my free account</a>
+        </div>
+      }
+    </div>
+  </section>
+
+  <section class="steps" aria-labelledby="steps-title">
+    <h2 id="steps-title">How it works</h2>
+    <ol class="step-list">
+      <li class="step">
+        <span class="step-num">1</span>
+        <h3>Save your notes</h3>
+        <p>Write notes, paste snippets, or upload a PDF or text file.</p>
+      </li>
+      <li class="step">
+        <span class="step-num">2</span>
+        <h3>Ask in plain English</h3>
+        <p>Ask one note, or search across everything you have saved.</p>
+      </li>
+      <li class="step">
+        <span class="step-num">3</span>
+        <h3>Check the sources</h3>
+        <p>Every claim links to the note and page it came from, so you can verify it.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="cta-band">
+    <h2>Your notes already know the answer.</h2>
+    <p>Create a free account and start asking them.</p>
+    <a class="btn btn-primary btn-large" routerLink="/register">Get started free</a>
+  </section>
+
+  <footer class="footer">
+    <span>SaveNotes AI</span>
+    <nav aria-label="Footer">
+      <a routerLink="/login">Log in</a>
+      <a routerLink="/register">Sign up</a>
+    </nav>
+  </footer>
+</div>

@@ -8,8 +8,8 @@ Notes API with AI search. Notes are split into chunks, each chunk is turned into
 
 | Folder | What it is |
 | --- | --- |
-| `backend/` | Fastify API: auth, notes, API keys, AI indexing and search, WebSocket status. |
-| `frontend/` | Angular app: login, notes workspace, Ask drawer, API keys page. |
+| `backend/` | Fastify API: auth, notes, documents, API keys, AI indexing and search, public demo, WebSocket status. |
+| `frontend/` | Angular app: public landing page & live demo, login, notes workspace, Ask drawer, API keys page. |
 | `mcp-server/` | MCP server (Streamable HTTP, `/mcp`) that exposes notes tools to Cursor and other MCP clients. |
 
 ## Authentication
@@ -52,6 +52,8 @@ Example Cursor `~/.cursor/mcp.json` entry (the **API Keys** page generates this 
 | backend | `JWT_SECRET` | Signs login tokens. At least 16 characters. |
 | backend | `AI_API_KEY`, `AI_ENDPOINT`, `AI_EMBEDDING_MODEL` | Embeddings provider. |
 | backend | `AI_CHAT_API_KEY`, `AI_CHAT_MODEL` | Ask AI answers. Optional. |
+| backend | `AI_MIN_SIMILARITY` | Minimum similarity for Ask AI search results. Defaults to `0.55`. |
+| backend | `B2_REGION`, `B2_ENDPOINT`, `B2_KEY_ID`, `B2_APPLICATION_KEY`, `B2_BUCKET_NAME` | Backblaze B2 storage for documents. Optional; document endpoints return 503 if missing. |
 | backend | `PORT` | Defaults to `5000`. |
 | mcp-server | `SAVENOTES_API_URL` | Backend base URL. Defaults to `http://localhost:5000`. |
 | mcp-server | `SAVENOTES_API_KEY` | Local fallback key. Leave unset in production. |
@@ -291,6 +293,23 @@ stateDiagram-v2
 
 ---
 
+## Documents
+
+Users can upload PDF and TXT files. The text is extracted and indexed for Ask AI like any other note.
+
+- **Flow:** `POST /documents/presign` returns a signed B2 upload URL → the browser PUTs the file directly to B2 → `POST /documents/complete` creates the note and queues indexing.
+- **Viewing:** `GET /documents/:id/preview` returns a short-lived inline URL for the in-app viewer. `GET /documents/:id/download` returns an attachment URL.
+- **Limits:** PDF up to 15 MB, TXT up to 2 MB. Preview and download links expire after 5 minutes.
+- **Extraction:** Only text-based PDFs are supported. Scanned or handwritten pages have no text layer and are not extracted (no OCR).
+- **Bucket CORS:** The B2 bucket must allow `s3_put`, `s3_get`, and `s3_head` from the frontend origins.
+
+## Public landing page & live demo
+
+Visitors who aren't signed in land on `/` and can try Ask AI against six sample developer notes (git, REST APIs, Postgres, caching, incident response, Docker) without creating an account. Signed-in users are redirected to `/notes`.
+
+- **Endpoint:** `POST /demo/ask` (no auth). Runs `askNotes` scoped to the `demo@savenotes.ai` account only, with a 300-character query limit and an in-memory rate limit of 10 requests per minute per IP (`trustProxy: true`).
+- **Setup:** Run `npm run seed:demo` in `backend/` to create the demo account (random password) and sample notes. It skips existing titles and is safe to re-run. The indexing worker finishes indexing within ~1 minute; until the demo user exists, the endpoint returns `503`.
+
 ## Status
 
 | Piece | State |
@@ -304,14 +323,15 @@ stateDiagram-v2
 | Notes pagination (`GET /notes?page&limit`) | Done |
 | Bulk delete (`POST /notes/bulk-delete`) | Done |
 | Realtime indexing status over WebSocket (`/ws`, replaces polling) | Done |
-| Ask AI (`POST /ai/ask`): query embedding, pgvector search, Groq answer with `[n]` citations | Built, not tested live |
-| Ask AI citation panel (full chunk text per citation) | Built, not tested live |
+| Ask AI (`POST /ai/ask`): query embedding, pgvector search, Groq answer with `[n]` citations | Done (tested locally) |
+| Ask AI citation panel (full chunk text per citation) | Done (tested locally) |
 | Angular UI: auth, notes workspace, dark mode, markdown preview, bulk select, Ask drawer | Done |
 | API keys: create with optional expiry, list, revoke (backend + API Keys page) | Done |
 | MCP server: per-user `Authorization` pass-through, `/health`, cloud `PORT` binding | Done |
 | OAuth 2.1 login for MCP clients (browser sign-in instead of pasted keys) | Not built yet |
 | Deployment (Render backend and MCP server, Vercel frontend) | Config ready, not deployed yet |
-| `documents` upload/extraction | Not built yet |
+| `documents` upload (Backblaze B2 presigned PUT), text extraction (PDF/TXT), inline preview and download | Done (tested locally) |
+| Public landing page & interactive demo (`POST /demo/ask`, `seed:demo`, `/` route) | Done (tested locally) |
 | Retry endpoint for failed notes | Not built yet |
 | WebSocket heartbeat, cross-tab sync, graceful cron shutdown | Not built yet |
 | Automated tests | Not built yet |
@@ -327,6 +347,7 @@ npm run build && npm start
 npm run db:migrate        # run migrations (needs the pgvector extension)
 npm run db:migrate:undo
 npm run db:migrate:status
+npm run seed:demo         # seed the demo@savenotes.ai user and sample notes
 ```
 
 MCP server (run from the `mcp-server` folder):
