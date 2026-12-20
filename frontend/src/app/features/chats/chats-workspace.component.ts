@@ -41,7 +41,7 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
 
   readonly user = this.auth.user;
   readonly darkMode = signal(false);
-  readonly sidebarCollapsed = signal(false);
+  readonly sidebarCollapsed = signal(typeof window !== 'undefined' && window.innerWidth <= 820);
 
   readonly chats = signal<ChatSession[]>([]);
   readonly loadingList = signal(true);
@@ -124,6 +124,9 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
     this.activeChatId.set(chatId);
     this.activeCitation.set(null);
     this.loadingMessages.set(true);
+    if (typeof window !== 'undefined' && window.innerWidth <= 820) {
+      this.sidebarCollapsed.set(true);
+    }
 
     if (syncUrl && this.route.snapshot.paramMap.get('id') !== chatId) {
       void this.router.navigate(['/chats', chatId]);
@@ -150,6 +153,9 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
     this.messages.set([]);
     this.activeCitation.set(null);
     this.cancelRename();
+    if (typeof window !== 'undefined' && window.innerWidth <= 820) {
+      this.sidebarCollapsed.set(true);
+    }
     if (this.route.snapshot.paramMap.get('id')) {
       void this.router.navigate(['/chats']);
     }

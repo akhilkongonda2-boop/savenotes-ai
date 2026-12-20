@@ -1,5 +1,6 @@
 .page {
-  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: row;
   background: var(--bg-app);
@@ -9,7 +10,9 @@
 .page-scroll {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .topbar {
@@ -453,6 +456,16 @@
 .small-btn {
   padding: 5px 10px;
   font-size: 0.8rem;
+}
+
+@media (max-width: 820px) {
+  .page {
+    flex-direction: column-reverse;
+  }
+
+  .content {
+    padding: 18px 14px 28px;
+  }
 }
 
 @media (max-width: 640px) {

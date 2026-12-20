@@ -167,6 +167,37 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
       font-weight: 700;
       cursor: default;
     }
+
+    @media (max-width: 820px) {
+      .app-rail {
+        width: 100%;
+        height: 58px;
+        flex-direction: row;
+        justify-content: space-between;
+        padding: 4px 10px env(safe-area-inset-bottom, 4px);
+        border-right: none;
+        border-top: 1px solid var(--border);
+        z-index: 600;
+      }
+
+      .rail-top,
+      .rail-bottom {
+        flex-direction: row;
+        width: auto;
+        gap: 6px;
+      }
+
+      .rail-brand,
+      .rail-avatar {
+        display: none;
+      }
+
+      .rail-item {
+        width: auto;
+        min-width: 56px;
+        padding: 6px 10px;
+      }
+    }
   `
 })
 export class AppRailComponent {

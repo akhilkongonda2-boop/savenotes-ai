@@ -219,6 +219,13 @@
     <main class="editor-pane">
       @if (!showEditor()) {
         <div class="empty-state">
+          <button
+            type="button"
+            class="ghost-btn mobile-menu-btn empty-notes-btn"
+            (click)="sidebarOpen.set(true)"
+          >
+            ☰ Browse notes
+          </button>
           <div class="empty-icon">✦</div>
           <h2>Your AI-ready notes workspace</h2>
           <p>Create a note to automatically chunk and index it for semantic search.</p>
@@ -234,6 +241,15 @@
       } @else {
         <!-- Editor Toolbar -->
         <div class="editor-header">
+          <button
+            type="button"
+            class="icon-btn mobile-menu-btn"
+            (click)="sidebarOpen.set(!sidebarOpen())"
+            aria-label="Toggle notes sidebar"
+            title="Notes list"
+          >
+            ☰
+          </button>
           <input
             type="text"
             class="title-input"
