@@ -21,6 +21,12 @@ export const routes: Routes = [
       import('./features/notes/notes-workspace.component').then((m) => m.NotesWorkspaceComponent)
   },
   {
+    path: 'notes/:id',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/notes/notes-workspace.component').then((m) => m.NotesWorkspaceComponent)
+  },
+  {
     path: 'api-keys',
     canActivate: [authGuard],
     loadComponent: () =>

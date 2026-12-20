@@ -170,10 +170,9 @@
                   [title]="statusLabel(note.indexingStatus)"
                 ></span>
               </div>
-              <p class="note-card-snippet">{{ snippet(note.content) }}</p>
               <div class="note-card-meta">
                 <span class="type-badge">{{ typeLabel(note.contentType) }}</span>
-                <span class="time-text">{{ relativeTime(note.updatedAt) }}</span>
+                <span class="time-text">{{ relativeTime(note.createdAt) }}</span>
               </div>
             </div>
           }

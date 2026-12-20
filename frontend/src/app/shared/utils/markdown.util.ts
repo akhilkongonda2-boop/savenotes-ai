@@ -63,6 +63,12 @@ export function renderMarkdown(markdown: string): string {
       continue;
     }
 
+    if (/^([-*_])\1{2,}$/.test(trimmed)) {
+      closeLists();
+      html.push('<hr>');
+      continue;
+    }
+
     const headingMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
     if (headingMatch) {
       closeLists();

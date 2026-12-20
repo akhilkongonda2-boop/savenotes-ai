@@ -279,6 +279,33 @@
   border-radius: 4px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.msg-markdown pre {
+  background: var(--bg-code);
+  color: var(--text-code);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 8px 0;
+}
+
+.msg-markdown pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.msg-markdown hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 10px 0;
 }
 
 .thinking {

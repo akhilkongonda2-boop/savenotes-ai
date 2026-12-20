@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ContentType, IndexingStatus, Note, PaginationMeta } from '../../core/models/note.model';
 import { AuthService } from '../../core/services/auth.service';
 import { AskCitation } from '../../core/services/ai.service';
@@ -64,6 +64,8 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
 
   private readonly realtime = inject(RealtimeService);
   private readonly subscriptions = new Subscription();
@@ -255,7 +257,23 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.initTheme();
-    this.loadNotes(true);
+    const initialNoteId = this.route.snapshot.paramMap.get('id');
+    const createNew = !initialNoteId && Boolean(history.state?.createNew);
+    if (createNew) {
+      this.isCreatingNew.set(true);
+    }
+    this.loadNotes(!initialNoteId && !createNew);
+
+    this.subscriptions.add(
+      this.route.paramMap.subscribe((params) => {
+        const routeNoteId = params.get('id');
+        if (routeNoteId && routeNoteId !== this.activeNoteId()) {
+          this.selectNoteById(routeNoteId, undefined, false);
+        } else if (!routeNoteId && this.activeNoteId() && !this.isCreatingNew()) {
+          this.activeNoteId.set(null);
+        }
+      })
+    );
 
     this.subscriptions.add(
       this.realtime.statusEvents$.subscribe((event) => this.applyIndexingStatus(event))
@@ -353,7 +371,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     this.loadNotes(false, 1);
   }
 
-  selectNote(note: Note): void {
+  selectNote(note: Note, syncUrl = true): void {
     this.citationTarget.set(null);
     this.isCreatingNew.set(false);
     this.activeNoteId.set(note.id);
@@ -363,24 +381,31 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     this.draftTags.set([...note.tags]);
     this.tagInput.set('');
     this.sidebarOpen.set(false);
+
+    if (syncUrl && this.route.snapshot.paramMap.get('id') !== note.id) {
+      void this.router.navigate(['/notes', note.id]);
+    }
   }
 
-  selectNoteById(noteId: string, onSelected?: () => void): void {
+  selectNoteById(noteId: string, onSelected?: () => void, syncUrl = true): void {
     const existing = this.notes().find((n) => n.id === noteId);
     if (existing) {
-      this.selectNote(existing);
+      this.selectNote(existing, syncUrl);
       onSelected?.();
       return;
     }
 
     this.notesApi.getOne(noteId).subscribe({
       next: (note) => {
-        this.notes.update((list) => [note, ...list]);
-        this.selectNote(note);
+        this.notes.update((list) => [note, ...list.filter((n) => n.id !== note.id)]);
+        this.selectNote(note, syncUrl);
         onSelected?.();
       },
       error: (err) => {
         this.toast.error(extractErrorMessage(err, 'Could not open note.'));
+        if (this.route.snapshot.paramMap.get('id') === noteId) {
+          void this.router.navigate(['/notes'], { replaceUrl: true });
+        }
       }
     });
   }
@@ -457,6 +482,9 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     this.draftTags.set([]);
     this.tagInput.set('');
     this.sidebarOpen.set(false);
+    if (this.route.snapshot.paramMap.get('id')) {
+      void this.router.navigate(['/notes'], { state: { createNew: true } });
+    }
   }
 
   saveNote(): void {
@@ -595,6 +623,9 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
         const deletedSet = new Set(ids);
         if (this.activeNoteId() && deletedSet.has(this.activeNoteId()!)) {
           this.activeNoteId.set(null);
+          if (this.route.snapshot.paramMap.get('id')) {
+            void this.router.navigate(['/notes'], { replaceUrl: true });
+          }
         }
         this.bulkDeleting.set(false);
         this.clearSelection();
@@ -635,6 +666,9 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
         } else {
           this.activeNoteId.set(null);
           this.isCreatingNew.set(false);
+          if (this.route.snapshot.paramMap.get('id')) {
+            void this.router.navigate(['/notes'], { replaceUrl: true });
+          }
         }
       },
       error: (err) => {
@@ -726,11 +760,6 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     const diffDay = Math.floor(diffHr / 24);
     if (diffDay < 7) return `${diffDay}d ago`;
     return new Date(iso).toLocaleDateString();
-  }
-
-  snippet(content: string): string {
-    const clean = content.replace(/\s+/g, ' ').trim();
-    return clean.length > 78 ? `${clean.slice(0, 78)}…` : clean || 'Empty note';
   }
 
   private initTheme(): void {

@@ -171,6 +171,8 @@ a:hover {
   background: var(--bg-subtle);
   padding: 0.15em 0.4em;
   border-radius: 4px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .md-preview pre {
@@ -178,6 +180,7 @@ a:hover {
   color: var(--text-code);
   padding: 14px 16px;
   border-radius: var(--radius-md);
+  max-width: 100%;
   overflow-x: auto;
   margin: 1em 0;
 }
@@ -186,6 +189,14 @@ a:hover {
   background: transparent;
   padding: 0;
   color: inherit;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.md-preview hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 1.4em 0;
 }
 
 .md-preview blockquote {
