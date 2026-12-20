@@ -633,7 +633,7 @@
   min-height: 0;
 }
 
-.editor-body.md-split .content-textarea,
+.editor-body.md-split .textarea-stack,
 .editor-body.md-split .md-preview-pane {
   width: 50%;
 }
@@ -642,7 +642,17 @@
   border-left: 1px solid var(--border);
 }
 
+.textarea-stack {
+  flex: 1;
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
 .content-textarea {
+  position: relative;
+  z-index: 1;
   flex: 1;
   width: 100%;
   border: none;
@@ -652,6 +662,8 @@
   font-size: 0.96rem;
   line-height: 1.7;
   background: var(--bg-surface);
+  /* Keeps the text wrapping identical to the highlight overlay, with or without a scrollbar. */
+  scrollbar-gutter: stable;
 }
 
 .content-textarea.code-editor {
@@ -660,6 +672,61 @@
   line-height: 1.6;
   background: var(--bg-code);
   color: var(--text-code);
+}
+
+/* Overlay behind the textarea: same font, padding and wrapping, but only the highlight is visible. */
+.highlight-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  margin: 0;
+  padding: 22px;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font-size: 0.96rem;
+  line-height: 1.7;
+  color: transparent;
+  background: var(--bg-surface);
+  pointer-events: none;
+}
+
+.highlight-mirror.code-editor {
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  line-height: 1.6;
+  background: var(--bg-code);
+}
+
+.content-textarea.has-highlight,
+.content-textarea.code-editor.has-highlight {
+  background: transparent;
+}
+
+/* The mark comes from innerHTML, so it needs ::ng-deep to pick up these styles. */
+.highlight-mirror ::ng-deep mark.cite-highlight {
+  color: transparent;
+  background: rgba(250, 204, 21, 0.45);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.45);
+  border-radius: 3px;
+}
+
+.citation-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 22px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(250, 204, 21, 0.14);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+}
+
+.citation-banner-clear {
+  padding: 4px 10px;
+  font-size: 0.8rem;
 }
 
 .md-preview-pane {
@@ -782,7 +849,7 @@
     flex-direction: column;
   }
 
-  .editor-body.md-split .content-textarea,
+  .editor-body.md-split .textarea-stack,
   .editor-body.md-split .md-preview-pane {
     width: 100%;
     height: 50%;

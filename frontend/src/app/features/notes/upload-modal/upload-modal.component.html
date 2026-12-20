@@ -5,7 +5,7 @@
         <span class="upload-head-icon">↑</span>
         <div>
           <h3>Upload document</h3>
-          <p>PDF or TXT · Text is extracted and indexed for Ask AI automatically</p>
+          <p>PDF, TXT or Markdown · Text is indexed for Ask AI automatically</p>
         </div>
       </div>
       <button
@@ -31,12 +31,12 @@
           <input
             type="file"
             class="file-input"
-            accept=".pdf,.txt,application/pdf,text/plain"
+            accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
             (change)="onFileInputChange($event)"
           />
           <div class="dropzone-icon">📄</div>
-          <span class="dropzone-primary">Drop a PDF or TXT here, or tap to browse</span>
-          <span class="dropzone-sub">PDF up to 15 MB · TXT up to 2 MB</span>
+          <span class="dropzone-primary">Drop a PDF, TXT or Markdown file here, or tap to browse</span>
+          <span class="dropzone-sub">PDF up to 15 MB · TXT and Markdown up to 2 MB</span>
         </label>
       } @else {
         <div class="file-preview">
@@ -44,8 +44,9 @@
             class="file-ext-badge"
             [class.ext-pdf]="resolvedMimeType() === 'application/pdf'"
             [class.ext-txt]="resolvedMimeType() === 'text/plain'"
+            [class.ext-md]="resolvedMimeType() === 'text/markdown'"
           >
-            {{ resolvedMimeType() === 'application/pdf' ? 'PDF' : 'TXT' }}
+            {{ resolvedMimeType() === 'application/pdf' ? 'PDF' : resolvedMimeType() === 'text/markdown' ? 'MD' : 'TXT' }}
           </span>
           <div class="file-preview-meta">
             <span class="file-preview-name">{{ selectedFile()!.name }}</span>

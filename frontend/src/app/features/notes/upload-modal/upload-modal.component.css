@@ -169,6 +169,11 @@
   color: var(--accent-text);
 }
 
+.ext-md {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+
 .file-preview-meta {
   flex: 1;
   min-width: 0;

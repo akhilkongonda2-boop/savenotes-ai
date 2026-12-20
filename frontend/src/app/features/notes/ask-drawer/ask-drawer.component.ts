@@ -36,6 +36,8 @@ export class AskDrawerComponent {
   readonly notes = input<Note[]>([]);
   readonly activeNoteId = input<string | null>(null);
   @Output() selectNoteId = new EventEmitter<string>();
+  // Opens the cited note and highlights the cited passage (or page, for PDFs).
+  @Output() openCitation = new EventEmitter<AskCitation>();
 
   private readonly aiService = inject(AiService);
   private readonly sanitizer = inject(DomSanitizer);
@@ -96,8 +98,12 @@ export class AskDrawerComponent {
 
   open(): void {
     this.isOpen.set(true);
-    if (this.scope() === 'note' && !this.selectedScopeNoteId()) {
-      this.syncDefaultScopeNote();
+    const activeId = this.activeNoteId();
+    if (activeId && this.notes().some((n) => n.id === activeId)) {
+      this.scope.set('note');
+      this.selectedScopeNoteId.set(activeId);
+    } else {
+      this.scope.set('all');
     }
   }
 
@@ -264,6 +270,11 @@ export class AskDrawerComponent {
 
   openSource(noteId: string): void {
     this.selectNoteId.emit(noteId);
+    this.close();
+  }
+
+  openCitationSource(citation: AskCitation): void {
+    this.openCitation.emit(citation);
     this.close();
   }
 }

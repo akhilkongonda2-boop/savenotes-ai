@@ -127,8 +127,8 @@
       </div>
       <p class="citation-text">{{ cite.text }}</p>
       <div class="citation-foot">
-        <button type="button" class="citation-open-btn" (click)="openSource(cite.noteId)">
-          Open note
+        <button type="button" class="citation-open-btn" (click)="openCitationSource(cite)">
+          {{ cite.pageNumber ? 'Open on page ' + cite.pageNumber : 'Show in note' }}
         </button>
       </div>
     </div>

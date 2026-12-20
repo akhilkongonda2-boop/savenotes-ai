@@ -1,13 +1,27 @@
-import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  HostListener,
+  Injector,
+  OnDestroy,
+  OnInit,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+  viewChild
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 import { ContentType, IndexingStatus, Note, PaginationMeta } from '../../core/models/note.model';
 import { AuthService } from '../../core/services/auth.service';
+import { AskCitation } from '../../core/services/ai.service';
 import { NotesService } from '../../core/services/notes.service';
 import { NoteIndexingStatusEvent, RealtimeService } from '../../core/services/realtime.service';
 import { ToastService } from '../../core/services/toast.service';
 import { Subscription } from 'rxjs';
+import { buildHighlightHtml, findPassageRange } from '../../shared/utils/citation-highlight.util';
 import { extractErrorMessage } from '../../shared/utils/error.util';
 import { renderMarkdown } from '../../shared/utils/markdown.util';
 import { AskDrawerComponent } from './ask-drawer/ask-drawer.component';
@@ -17,6 +31,17 @@ import { UploadModalComponent } from './upload-modal/upload-modal.component';
 
 type MarkdownViewMode = 'write' | 'split' | 'preview';
 type FilterType = 'all' | ContentType;
+
+// Set when the user opens a citation from Ask AI. Cleared when they pick another note.
+interface CitationTarget {
+  // Changes on every click, so the PDF viewer reloads even when the page is the same.
+  id: number;
+  noteId: string;
+  noteTitle: string;
+  text: string;
+  // PDF citations open the file at this page; text notes highlight the passage instead.
+  page: number | null;
+}
 
 const THEME_KEY = 'savenotes_theme';
 
@@ -42,6 +67,11 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
 
   private readonly realtime = inject(RealtimeService);
   private readonly subscriptions = new Subscription();
+  private readonly injector = inject(Injector);
+
+  readonly highlightMirror = viewChild<ElementRef<HTMLElement>>('highlightMirror');
+  readonly citationTarget = signal<CitationTarget | null>(null);
+  private citationSeq = 0;
 
   readonly pageSizeOptions = [5, 10, 20, 50];
   readonly pageSize = signal(10);
@@ -172,6 +202,44 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     return this.sanitizer.bypassSecurityTrustHtml(renderMarkdown(this.draftContent()));
   });
 
+  // The cited passage inside the note text, matched against what the user is looking at.
+  readonly highlightRange = computed(() => {
+    const target = this.citationTarget();
+    if (!target || target.page !== null || this.isCreatingNew() || target.noteId !== this.activeNoteId()) {
+      return null;
+    }
+    return findPassageRange(this.draftContent(), target.text);
+  });
+
+  readonly highlightHtml = computed<SafeHtml | null>(() => {
+    const range = this.highlightRange();
+    if (!range) {
+      return null;
+    }
+    return this.sanitizer.bypassSecurityTrustHtml(buildHighlightHtml(this.draftContent(), range));
+  });
+
+  readonly citationPage = computed(() => {
+    const target = this.citationTarget();
+    return target && target.noteId === this.activeNoteId() ? target.page : null;
+  });
+
+  readonly citationJumpId = computed(() => {
+    const target = this.citationTarget();
+    return target && target.noteId === this.activeNoteId() ? target.id : 0;
+  });
+
+  readonly citationBanner = computed<string | null>(() => {
+    const target = this.citationTarget();
+    if (!target || target.noteId !== this.activeNoteId() || this.isCreatingNew()) {
+      return null;
+    }
+    if (target.page !== null) {
+      return `Opened "${target.noteTitle}" on page ${target.page}`;
+    }
+    return this.highlightRange() ? `Highlighted passage from "${target.noteTitle}"` : null;
+  });
+
   readonly pageNumbers = computed(() => {
     const total = this.pagination().totalPages;
     return Array.from({ length: total }, (_, idx) => idx + 1);
@@ -286,6 +354,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   selectNote(note: Note): void {
+    this.citationTarget.set(null);
     this.isCreatingNew.set(false);
     this.activeNoteId.set(note.id);
     this.draftTitle.set(note.title);
@@ -296,10 +365,11 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     this.sidebarOpen.set(false);
   }
 
-  selectNoteById(noteId: string): void {
+  selectNoteById(noteId: string, onSelected?: () => void): void {
     const existing = this.notes().find((n) => n.id === noteId);
     if (existing) {
       this.selectNote(existing);
+      onSelected?.();
       return;
     }
 
@@ -307,11 +377,75 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
       next: (note) => {
         this.notes.update((list) => [note, ...list]);
         this.selectNote(note);
+        onSelected?.();
       },
       error: (err) => {
         this.toast.error(extractErrorMessage(err, 'Could not open note.'));
       }
     });
+  }
+
+  // Opens the cited note. PDFs jump to the cited page; text notes get the passage highlighted.
+  onCitationOpen(citation: AskCitation): void {
+    const showTarget = () => {
+      const isPdf = this.draftContentType() === 'document';
+
+      if (!isPdf && !findPassageRange(this.draftContent(), citation.text)) {
+        this.toast.info("This passage has changed since it was indexed, so it can't be highlighted.");
+        return;
+      }
+
+      this.citationSeq += 1;
+      this.citationTarget.set({
+        id: this.citationSeq,
+        noteId: citation.noteId,
+        noteTitle: citation.noteTitle,
+        text: citation.text,
+        page: isPdf ? (citation.pageNumber ?? null) : null
+      });
+
+      if (!isPdf) {
+        // The highlight lives in the editor text, so make sure the editor is visible.
+        if (this.markdownMode() === 'preview') {
+          this.markdownMode.set('split');
+        }
+        afterNextRender(() => this.scrollToHighlight(), { injector: this.injector });
+      }
+    };
+
+    // Re-selecting the open note would reload its draft and discard unsaved edits.
+    if (!this.isCreatingNew() && this.activeNoteId() === citation.noteId) {
+      showTarget();
+      return;
+    }
+    this.selectNoteById(citation.noteId, showTarget);
+  }
+
+  clearCitationTarget(): void {
+    this.citationTarget.set(null);
+  }
+
+  // Centers the highlight in the overlay, then copies the scroll position to the textarea
+  // so the text the user sees lines up with the colored passage.
+  private scrollToHighlight(): void {
+    const mirror = this.highlightMirror()?.nativeElement;
+    const mark = mirror?.querySelector('mark');
+    if (!mirror || !mark) {
+      return;
+    }
+
+    mirror.scrollTop = Math.max(0, mark.offsetTop - (mirror.clientHeight - mark.offsetHeight) / 2);
+    const textarea = mirror.parentElement?.querySelector('textarea');
+    if (textarea) {
+      textarea.scrollTop = mirror.scrollTop;
+    }
+  }
+
+  onContentScroll(event: Event): void {
+    const mirror = this.highlightMirror()?.nativeElement;
+    if (mirror) {
+      mirror.scrollTop = (event.target as HTMLElement).scrollTop;
+    }
   }
 
   startNewNote(): void {
@@ -616,7 +750,11 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     this.notes.update((list) => [note, ...list.filter((n) => n.id !== note.id)]);
     this.pagination.update((p) => ({ ...p, total: p.total + 1 }));
     this.selectNote(note);
-    this.toast.success('Document uploaded — extracting text & indexing for AI.');
+    this.toast.success(
+      note.contentType === 'markdown'
+        ? 'Markdown note imported & queued for AI indexing.'
+        : 'Document uploaded — extracting text & indexing for AI.'
+    );
   }
 
   private applyIndexingStatus(event: NoteIndexingStatusEvent): void {

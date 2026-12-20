@@ -45,7 +45,7 @@ export class AuthService {
     this.userSignal.set(null);
 
     if (redirect) {
-      this.router.navigate(['/login']);
+      this.router.navigate(['/']);
     }
   }
 

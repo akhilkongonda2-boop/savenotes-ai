@@ -16,6 +16,8 @@ import { registerRoutes } from "./utils/register-routes";
 export async function buildApp() {
   const app = Fastify({
     logger: false,
+    // Markdown notes are sent as JSON. 5 MB covers a 2 MB file plus JSON escaping overhead.
+    bodyLimit: 5 * 1024 * 1024,
     // Render sits behind a proxy. Trust its X-Forwarded-For header so the demo rate limit sees real visitor IPs.
     trustProxy: true
   });

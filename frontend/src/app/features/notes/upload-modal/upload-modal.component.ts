@@ -3,13 +3,17 @@ import { Component, EventEmitter, HostListener, Output, computed, inject, signal
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Note } from '../../../core/models/note.model';
+import { NotesService } from '../../../core/services/notes.service';
 import { AllowedDocumentMimeType, DocumentsService } from '../../../core/services/documents.service';
 import { extractErrorMessage } from '../../../shared/utils/error.util';
 
 type UploadStage = 'idle' | 'presigning' | 'uploading' | 'completing';
+// Markdown files are not uploaded to storage: their text becomes an editable markdown note.
+type UploadMimeType = AllowedDocumentMimeType | 'text/markdown';
 
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
 const MAX_TXT_BYTES = 2 * 1024 * 1024;
+const MAX_MD_BYTES = MAX_TXT_BYTES;
 
 @Component({
   selector: 'app-upload-modal',
@@ -23,9 +27,10 @@ export class UploadModalComponent {
   @Output() uploaded = new EventEmitter<Note>();
 
   private readonly documentsApi = inject(DocumentsService);
+  private readonly notesApi = inject(NotesService);
 
   readonly selectedFile = signal<File | null>(null);
-  readonly resolvedMimeType = signal<AllowedDocumentMimeType | null>(null);
+  readonly resolvedMimeType = signal<UploadMimeType | null>(null);
   readonly title = signal('');
   readonly tags = signal<string[]>([]);
   readonly tagInput = signal('');
@@ -146,6 +151,11 @@ export class UploadModalComponent {
     this.error.set(null);
     this.progress.set(0);
 
+    if (mimeType === 'text/markdown') {
+      await this.importMarkdown(file);
+      return;
+    }
+
     try {
       this.stage.set('presigning');
       const presigned = await firstValueFrom(
@@ -188,6 +198,27 @@ export class UploadModalComponent {
     }
   }
 
+  // Reads the .md text in the browser and saves it as a normal markdown note (no storage upload).
+  private async importMarkdown(file: File): Promise<void> {
+    this.stage.set('completing');
+    try {
+      const content = await file.text();
+      const note = await firstValueFrom(
+        this.notesApi.create({
+          title: this.title().trim() || file.name,
+          content,
+          contentType: 'markdown',
+          tags: this.tags()
+        })
+      );
+      this.stage.set('idle');
+      this.uploaded.emit(note);
+    } catch (err) {
+      this.stage.set('idle');
+      this.error.set(extractErrorMessage(err));
+    }
+  }
+
   private uploadWithProgress(
     signedUrl: string,
     file: File,
@@ -213,18 +244,18 @@ export class UploadModalComponent {
 
     const mimeType = this.detectMimeType(file);
     if (!mimeType) {
-      this.error.set('Only PDF (.pdf) and plain text (.txt) files are supported.');
+      this.error.set('Only PDF (.pdf), plain text (.txt) and Markdown (.md) files are supported.');
       return;
     }
 
-    const maxBytes = mimeType === 'application/pdf' ? MAX_PDF_BYTES : MAX_TXT_BYTES;
+    const maxBytes = this.maxBytesFor(mimeType);
     if (file.size === 0) {
       this.error.set('This file is empty.');
       return;
     }
     if (file.size > maxBytes) {
       const maxMb = Math.round(maxBytes / (1024 * 1024));
-      this.error.set(`File is too large. Max size is ${maxMb} MB for ${mimeType === 'application/pdf' ? 'PDF' : 'TXT'}.`);
+      this.error.set(`File is too large. Max size is ${maxMb} MB for ${this.typeLabel(mimeType)}.`);
       return;
     }
 
@@ -236,13 +267,28 @@ export class UploadModalComponent {
     }
   }
 
-  private detectMimeType(file: File): AllowedDocumentMimeType | null {
+  typeLabel(mimeType: UploadMimeType): string {
+    if (mimeType === 'application/pdf') return 'PDF';
+    if (mimeType === 'text/markdown') return 'Markdown';
+    return 'TXT';
+  }
+
+  private maxBytesFor(mimeType: UploadMimeType): number {
+    if (mimeType === 'application/pdf') return MAX_PDF_BYTES;
+    if (mimeType === 'text/markdown') return MAX_MD_BYTES;
+    return MAX_TXT_BYTES;
+  }
+
+  private detectMimeType(file: File): UploadMimeType | null {
     const lower = file.name.toLowerCase();
     if (file.type === 'application/pdf' || lower.endsWith('.pdf')) {
       return 'application/pdf';
     }
     if (file.type === 'text/plain' || lower.endsWith('.txt')) {
       return 'text/plain';
+    }
+    if (file.type === 'text/markdown' || lower.endsWith('.md')) {
+      return 'text/markdown';
     }
     return null;
   }

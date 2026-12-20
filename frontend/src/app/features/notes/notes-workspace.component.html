@@ -400,6 +400,16 @@
           </div>
         </div>
 
+        <!-- Citation highlight banner -->
+        @if (citationBanner(); as banner) {
+          <div class="citation-banner" role="status">
+            <span>{{ banner }}</span>
+            <button type="button" class="ghost-btn citation-banner-clear" (click)="clearCitationTarget()">
+              Clear
+            </button>
+          </div>
+        }
+
         <!-- Document Info Banner -->
         @if (!isCreatingNew() && activeNote(); as note) {
           @if (activeDocument(); as doc) {
@@ -420,24 +430,40 @@
               <app-document-viewer
                 [document]="doc"
                 [indexingStatus]="activeNote()?.indexingStatus ?? 'pending'"
+                [page]="citationPage()"
+                [jumpId]="citationJumpId()"
               />
             }
           } @else {
             @if (draftContentType() !== 'markdown' || markdownMode() !== 'preview') {
-              <textarea
-                class="content-textarea"
-                [class.code-editor]="draftContentType() === 'code_snippet'"
-                [ngModel]="draftContent()"
-                (ngModelChange)="draftContent.set($event)"
-                [placeholder]="
-                  draftContentType() === 'code_snippet'
-                    ? '// Paste or write your code snippet...'
-                    : draftContentType() === 'markdown'
-                      ? '# Write in Markdown...\n\nUse **bold**, `code`, lists, and headings.'
-                      : 'Start writing your note...'
-                "
-                spellcheck="false"
-              ></textarea>
+              <div class="textarea-stack">
+                <!-- Sits behind the textarea. The textarea is transparent while a passage is highlighted. -->
+                @if (highlightHtml(); as html) {
+                  <div
+                    #highlightMirror
+                    class="highlight-mirror"
+                    [class.code-editor]="draftContentType() === 'code_snippet'"
+                    [innerHTML]="html"
+                    aria-hidden="true"
+                  ></div>
+                }
+                <textarea
+                  class="content-textarea"
+                  [class.code-editor]="draftContentType() === 'code_snippet'"
+                  [class.has-highlight]="highlightHtml() !== null"
+                  [ngModel]="draftContent()"
+                  (ngModelChange)="draftContent.set($event)"
+                  (scroll)="onContentScroll($event)"
+                  [placeholder]="
+                    draftContentType() === 'code_snippet'
+                      ? '// Paste or write your code snippet...'
+                      : draftContentType() === 'markdown'
+                        ? '# Write in Markdown...\n\nUse **bold**, `code`, lists, and headings.'
+                        : 'Start writing your note...'
+                  "
+                  spellcheck="false"
+                ></textarea>
+              </div>
             }
 
             @if (draftContentType() === 'markdown' && markdownMode() !== 'write') {
@@ -499,5 +525,6 @@
   [notes]="notes()"
   [activeNoteId]="activeNoteId()"
   (selectNoteId)="selectNoteById($event)"
+  (openCitation)="onCitationOpen($event)"
 />
 
