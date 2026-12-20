@@ -1,4 +1,6 @@
 import { ApiKey } from "./api-key.model";
+import { ChatMessage } from "./chat-message.model";
+import { ChatSession } from "./chat-session.model";
 import { Document } from "./document.model";
 import { EmbeddingJob } from "./embedding-job.model";
 import { NoteChunk } from "./note-chunk.model";
@@ -12,6 +14,15 @@ Note.belongsTo(User, { foreignKey: "userId", as: "user" });
 User.hasMany(ApiKey, { foreignKey: "userId", as: "apiKeys" });
 ApiKey.belongsTo(User, { foreignKey: "userId", as: "user" });
 
+User.hasMany(ChatSession, { foreignKey: "userId", as: "chatSessions" });
+ChatSession.belongsTo(User, { foreignKey: "userId", as: "user" });
+
+Note.hasMany(ChatSession, { foreignKey: "noteId", as: "chatSessions" });
+ChatSession.belongsTo(Note, { foreignKey: "noteId", as: "note" });
+
+ChatSession.hasMany(ChatMessage, { foreignKey: "sessionId", as: "messages" });
+ChatMessage.belongsTo(ChatSession, { foreignKey: "sessionId", as: "session" });
+
 Note.hasMany(Document, { foreignKey: "noteId", as: "documents" });
 Document.belongsTo(Note, { foreignKey: "noteId", as: "note" });
 
@@ -24,4 +35,4 @@ NoteEmbedding.belongsTo(NoteChunk, { foreignKey: "chunkId", as: "chunk" });
 Note.hasMany(EmbeddingJob, { foreignKey: "noteId", as: "embeddingJobs" });
 EmbeddingJob.belongsTo(Note, { foreignKey: "noteId", as: "note" });
 
-export { ApiKey, Document, EmbeddingJob, Note, NoteChunk, NoteEmbedding, User };
+export { ApiKey, ChatMessage, ChatSession, Document, EmbeddingJob, Note, NoteChunk, NoteEmbedding, User };

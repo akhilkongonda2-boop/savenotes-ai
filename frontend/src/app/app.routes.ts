@@ -27,6 +27,18 @@ export const routes: Routes = [
       import('./features/notes/notes-workspace.component').then((m) => m.NotesWorkspaceComponent)
   },
   {
+    path: 'chats',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/chats/chats-workspace.component').then((m) => m.ChatsWorkspaceComponent)
+  },
+  {
+    path: 'chats/:id',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/chats/chats-workspace.component').then((m) => m.ChatsWorkspaceComponent)
+  },
+  {
     path: 'api-keys',
     canActivate: [authGuard],
     loadComponent: () =>

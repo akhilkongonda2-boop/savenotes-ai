@@ -1,37 +1,10 @@
 <div class="workspace">
-  <!-- Top Header -->
-  <header class="topbar">
-    <div class="topbar-left">
-      <button
-        type="button"
-        class="icon-btn mobile-menu-btn"
-        (click)="sidebarOpen.set(!sidebarOpen())"
-        aria-label="Toggle notes sidebar"
-      >
-        ☰
-      </button>
-      <div class="brand">
-        <span class="brand-mark">S</span>
-        <span class="brand-name">SaveNotes AI</span>
-      </div>
-    </div>
-
-    <div class="topbar-right">
-      <a class="ghost-btn" routerLink="/api-keys">API Keys</a>
-      <button
-        type="button"
-        class="icon-btn"
-        (click)="toggleTheme()"
-        [title]="darkMode() ? 'Switch to light mode' : 'Switch to dark mode'"
-      >
-        {{ darkMode() ? '☀' : '☾' }}
-      </button>
-      @if (user()) {
-        <span class="user-chip" [title]="user()!.email">{{ user()!.email }}</span>
-      }
-      <button type="button" class="ghost-btn" (click)="logout()">Log out</button>
-    </div>
-  </header>
+  <app-rail
+    [darkMode]="darkMode()"
+    [userEmail]="user()?.email ?? null"
+    (toggleTheme)="toggleTheme()"
+    (logout)="logout()"
+  />
 
   <div class="workspace-body">
     <!-- Mobile backdrop -->
@@ -40,6 +13,7 @@
     }
 
     <!-- Left Sidebar -->
+    @if (!sidebarCollapsed()) {
     <aside class="sidebar" [class.open]="sidebarOpen()">
       <div class="sidebar-top">
         <div class="sidebar-actions-row">
@@ -93,21 +67,6 @@
             </button>
           }
         </div>
-
-        @if (allTags().length > 0) {
-          <div class="tag-filters">
-            @for (tag of allTags(); track tag) {
-              <button
-                type="button"
-                class="tag-filter-chip"
-                [class.active]="selectedTag() === tag"
-                (click)="toggleTagFilter(tag)"
-              >
-                #{{ tag }}
-              </button>
-            }
-          </div>
-        }
       </div>
 
       @if (selectionMode()) {
@@ -254,6 +213,7 @@
         </div>
       </div>
     </aside>
+    }
 
     <!-- Right Editor Pane -->
     <main class="editor-pane">

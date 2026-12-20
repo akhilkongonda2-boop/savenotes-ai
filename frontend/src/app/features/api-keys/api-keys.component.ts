@@ -5,6 +5,7 @@ import { MCP_URL } from '../../core/config/api.config';
 import { ApiKeyItem, ApiKeysService } from '../../core/services/api-keys.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
+import { AppRailComponent } from '../../shared/components/app-rail/app-rail.component';
 import { extractErrorMessage } from '../../shared/utils/error.util';
 
 const THEME_KEY = 'savenotes_theme';
@@ -19,7 +20,7 @@ interface ExpiryOption {
 @Component({
   selector: 'app-api-keys',
   standalone: true,
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, AppRailComponent],
   templateUrl: './api-keys.component.html',
   styleUrl: './api-keys.component.css'
 })

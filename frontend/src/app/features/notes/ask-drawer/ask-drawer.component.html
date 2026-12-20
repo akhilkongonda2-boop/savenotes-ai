@@ -29,9 +29,19 @@
     </div>
 
     <div class="drawer-header-actions">
+      @if (sessionId()) {
+        <a
+          class="drawer-icon-btn"
+          [routerLink]="['/chats', sessionId()]"
+          (click)="close()"
+          title="Open in full Chats view"
+        >
+          Full chat ↗
+        </a>
+      }
       @if (messages().length > 0) {
-        <button type="button" class="drawer-icon-btn" (click)="clearChat()" title="Clear chat">
-          Clear
+        <button type="button" class="drawer-icon-btn" (click)="clearChat()" title="New chat">
+          New
         </button>
       }
       <button type="button" class="drawer-close-btn" (click)="close()" aria-label="Close drawer">

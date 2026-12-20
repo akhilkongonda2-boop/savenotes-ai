@@ -21,6 +21,65 @@ export const AskResponseSchema = Type.Object({
   citations: Type.Array(AskCitationSchema)
 });
 
+export const ChatSessionSchema = Type.Object({
+  id: Type.String({ format: "uuid" }),
+  title: Type.String(),
+  noteId: Type.Union([Type.String({ format: "uuid" }), Type.Null()]),
+  noteTitle: Type.Union([Type.String(), Type.Null()]),
+  createdAt: Type.String({ format: "date-time" }),
+  updatedAt: Type.String({ format: "date-time" })
+});
+
+export const ChatMessageSchema = Type.Object({
+  id: Type.String({ format: "uuid" }),
+  sessionId: Type.String({ format: "uuid" }),
+  role: Type.Union([Type.Literal("user"), Type.Literal("assistant")]),
+  content: Type.String(),
+  citations: Type.Array(AskCitationSchema),
+  createdAt: Type.String({ format: "date-time" })
+});
+
+export const ChatParamsSchema = Type.Object({
+  id: Type.String({ format: "uuid" })
+});
+
+export const CreateChatBodySchema = Type.Object({
+  title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+  noteId: Type.Optional(Type.Union([Type.String({ format: "uuid" }), Type.Null()]))
+});
+
+export const RenameChatBodySchema = Type.Object({
+  title: Type.String({ minLength: 1, maxLength: 200 })
+});
+
+export const ListChatsResponseSchema = Type.Object({
+  chats: Type.Array(ChatSessionSchema)
+});
+
+export const ChatResponseSchema = Type.Object({
+  chat: ChatSessionSchema
+});
+
+export const GetChatResponseSchema = Type.Object({
+  chat: ChatSessionSchema,
+  messages: Type.Array(ChatMessageSchema)
+});
+
+export const SendChatMessageResponseSchema = Type.Object({
+  chat: ChatSessionSchema,
+  userMessage: ChatMessageSchema,
+  assistantMessage: ChatMessageSchema
+});
+
+export const DeleteChatResponseSchema = Type.Object({
+  success: Type.Boolean()
+});
+
 export type AskBody = Static<typeof AskBodySchema>;
 export type AskCitation = Static<typeof AskCitationSchema>;
 export type AskResponse = Static<typeof AskResponseSchema>;
+export type ChatSessionDto = Static<typeof ChatSessionSchema>;
+export type ChatMessageDto = Static<typeof ChatMessageSchema>;
+export type ChatParams = Static<typeof ChatParamsSchema>;
+export type CreateChatBody = Static<typeof CreateChatBodySchema>;
+export type RenameChatBody = Static<typeof RenameChatBodySchema>;

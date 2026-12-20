@@ -24,6 +24,7 @@ import { Subscription } from 'rxjs';
 import { buildHighlightHtml, findPassageRange } from '../../shared/utils/citation-highlight.util';
 import { extractErrorMessage } from '../../shared/utils/error.util';
 import { renderMarkdown } from '../../shared/utils/markdown.util';
+import { AppRailComponent } from '../../shared/components/app-rail/app-rail.component';
 import { AskDrawerComponent } from './ask-drawer/ask-drawer.component';
 import { DocumentBannerComponent } from './document-banner/document-banner.component';
 import { DocumentViewerComponent } from './document-viewer/document-viewer.component';
@@ -51,6 +52,7 @@ const THEME_KEY = 'savenotes_theme';
   imports: [
     FormsModule,
     RouterLink,
+    AppRailComponent,
     AskDrawerComponent,
     DocumentBannerComponent,
     DocumentViewerComponent,
@@ -106,7 +108,6 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
 
   // Filters
   readonly searchQuery = signal('');
-  readonly selectedTag = signal<string | null>(null);
   readonly selectedTypeFilter = signal<FilterType>('all');
 
   // Selection & draft state
@@ -121,6 +122,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   // UI state
   readonly markdownMode = signal<MarkdownViewMode>('split');
   readonly sidebarOpen = signal(false);
+  readonly sidebarCollapsed = signal(false);
   readonly showDeleteModal = signal(false);
   readonly showUploadModal = signal(false);
   readonly sizeMenuOpen = signal(false);
@@ -145,26 +147,12 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
 
   readonly showEditor = computed(() => this.isCreatingNew() || this.activeNote() !== null);
 
-  readonly allTags = computed(() => {
-    const set = new Set<string>();
-    for (const note of this.notes()) {
-      for (const tag of note.tags) {
-        set.add(tag);
-      }
-    }
-    return [...set].sort((a, b) => a.localeCompare(b));
-  });
-
   readonly filteredNotes = computed(() => {
     const q = this.searchQuery().trim().toLowerCase();
-    const tag = this.selectedTag();
     const typeFilter = this.selectedTypeFilter();
 
     return this.notes().filter((note) => {
       if (typeFilter !== 'all' && note.contentType !== typeFilter) {
-        return false;
-      }
-      if (tag && !note.tags.includes(tag)) {
         return false;
       }
       if (!q) {
@@ -259,6 +247,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     this.initTheme();
     const initialNoteId = this.route.snapshot.paramMap.get('id');
     const createNew = !initialNoteId && Boolean(history.state?.createNew);
+    const pendingCitation = history.state?.citation as AskCitation | undefined;
     if (createNew) {
       this.isCreatingNew.set(true);
     }
@@ -268,7 +257,11 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
       this.route.paramMap.subscribe((params) => {
         const routeNoteId = params.get('id');
         if (routeNoteId && routeNoteId !== this.activeNoteId()) {
-          this.selectNoteById(routeNoteId, undefined, false);
+          if (pendingCitation && pendingCitation.noteId === routeNoteId) {
+            this.onCitationOpen(pendingCitation);
+          } else {
+            this.selectNoteById(routeNoteId, undefined, false);
+          }
         } else if (!routeNoteId && this.activeNoteId() && !this.isCreatingNew()) {
           this.activeNoteId.set(null);
         }
@@ -702,10 +695,6 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
 
   removeTag(tag: string): void {
     this.draftTags.update((tags) => tags.filter((t) => t !== tag));
-  }
-
-  toggleTagFilter(tag: string): void {
-    this.selectedTag.update((current) => (current === tag ? null : tag));
   }
 
   toggleTheme(): void {

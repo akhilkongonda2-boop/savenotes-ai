@@ -1,9 +1,15 @@
 .page {
-  min-height: 100vh;
+  height: 100vh;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   background: var(--bg-app);
   color: var(--text-primary);
+}
+
+.page-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
 }
 
 .topbar {

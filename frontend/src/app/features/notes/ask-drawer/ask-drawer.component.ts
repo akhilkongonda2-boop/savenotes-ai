@@ -1,6 +1,7 @@
 import { Component, EventEmitter, HostListener, Output, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { RouterLink } from '@angular/router';
 import { Note } from '../../../core/models/note.model';
 import { AiService, AskCitation } from '../../../core/services/ai.service';
 import { extractErrorMessage } from '../../../shared/utils/error.util';
@@ -28,7 +29,7 @@ export interface AskMessage {
 @Component({
   selector: 'app-ask-drawer',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   templateUrl: './ask-drawer.component.html',
   styleUrl: './ask-drawer.component.css'
 })
@@ -44,6 +45,7 @@ export class AskDrawerComponent {
   private nextId = 1;
 
   readonly isOpen = signal(false);
+  readonly sessionId = signal<string | null>(null);
   readonly query = signal('');
   readonly loading = signal(false);
   readonly messages = signal<AskMessage[]>([]);
@@ -108,10 +110,14 @@ export class AskDrawerComponent {
   }
 
   setScope(nextScope: AskScope): void {
+    const changed = nextScope !== this.scope();
     this.scope.set(nextScope);
     this.noteMenuOpen.set(false);
     if (nextScope === 'note') {
       this.syncDefaultScopeNote();
+    }
+    if (changed && this.sessionId()) {
+      this.clearChat();
     }
   }
 
@@ -124,8 +130,12 @@ export class AskDrawerComponent {
   }
 
   selectScopeNote(noteId: string): void {
+    const changed = noteId !== this.selectedScopeNoteId();
     this.selectedScopeNoteId.set(noteId);
     this.noteMenuOpen.set(false);
+    if (changed && this.sessionId()) {
+      this.clearChat();
+    }
   }
 
   private syncDefaultScopeNote(): void {
@@ -152,6 +162,7 @@ export class AskDrawerComponent {
   }
 
   clearChat(): void {
+    this.sessionId.set(null);
     this.messages.set([]);
     this.activeCitation.set(null);
   }
@@ -182,18 +193,44 @@ export class AskDrawerComponent {
     this.query.set('');
     this.loading.set(true);
 
-    this.aiService.ask(text, targetNoteId).subscribe({
-      next: (res) => {
-        const message: AskMessage = {
-          id: this.nextId++,
-          role: 'assistant',
-          text: res.answer,
-          citations: res.citations
-        };
-        message.html = this.buildAnswerHtml(message);
+    const dispatch = (id: string) => {
+      this.aiService.sendMessage(id, text, targetNoteId).subscribe({
+        next: ({ assistantMessage }) => {
+          const message: AskMessage = {
+            id: this.nextId++,
+            role: 'assistant',
+            text: assistantMessage.content,
+            citations: assistantMessage.citations
+          };
+          message.html = this.buildAnswerHtml(message);
 
-        this.messages.update((list) => [...list, message]);
-        this.loading.set(false);
+          this.messages.update((list) => [...list, message]);
+          this.loading.set(false);
+        },
+        error: (err) => {
+          this.messages.update((list) => [
+            ...list,
+            {
+              id: this.nextId++,
+              role: 'assistant',
+              text: `Sorry, I couldn't complete that request: ${extractErrorMessage(err)}`
+            }
+          ]);
+          this.loading.set(false);
+        }
+      });
+    };
+
+    const existingSessionId = this.sessionId();
+    if (existingSessionId) {
+      dispatch(existingSessionId);
+      return;
+    }
+
+    this.aiService.createChat(undefined, targetNoteId ?? null).subscribe({
+      next: (created) => {
+        this.sessionId.set(created.id);
+        dispatch(created.id);
       },
       error: (err) => {
         this.messages.update((list) => [
@@ -201,7 +238,7 @@ export class AskDrawerComponent {
           {
             id: this.nextId++,
             role: 'assistant',
-            text: `Sorry, I couldn't complete that request: ${extractErrorMessage(err)}`
+            text: `Sorry, I couldn't start a saved chat: ${extractErrorMessage(err)}`
           }
         ]);
         this.loading.set(false);

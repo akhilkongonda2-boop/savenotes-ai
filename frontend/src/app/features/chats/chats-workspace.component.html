@@ -1,0 +1,272 @@
+<div class="chats-shell">
+  <app-rail
+    [darkMode]="darkMode()"
+    [userEmail]="user()?.email ?? null"
+    (toggleTheme)="toggleTheme()"
+    (logout)="logout()"
+  />
+
+  <!-- Saved Chats Sidebar -->
+  @if (!sidebarCollapsed()) {
+    <aside class="chats-sidebar">
+      <div class="sidebar-head">
+        <input
+          type="search"
+          class="chat-search"
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchQuery.set($event)"
+          placeholder="Filter chats..."
+        />
+        <button type="button" class="new-chat-btn" (click)="startNewChat()" title="New chat">
+          +
+        </button>
+      </div>
+
+      <div class="chats-list">
+        @if (loadingList()) {
+          <div class="list-empty">Loading chats...</div>
+        } @else if (filteredChats().length === 0) {
+          <div class="list-empty">
+            @if (chats().length === 0) {
+              No saved chats yet. Ask a question to start one.
+            } @else {
+              No chats match your filter.
+            }
+          </div>
+        } @else {
+          @for (chat of filteredChats(); track chat.id) {
+            <div
+              class="chat-item"
+              role="button"
+              tabindex="0"
+              [class.active]="activeChatId() === chat.id"
+              (click)="openChat(chat.id)"
+              (dblclick)="startRename(chat, $event)"
+              (keydown.enter)="openChat(chat.id)"
+            >
+              @if (editingChatId() === chat.id) {
+                <input
+                  type="text"
+                  class="rename-input"
+                  maxlength="200"
+                  [ngModel]="editingTitle()"
+                  (ngModelChange)="editingTitle.set($event)"
+                  (click)="$event.stopPropagation()"
+                  (keydown)="onRenameKeyDown($event, chat.id)"
+                  (blur)="saveRename(chat.id)"
+                  autofocus
+                />
+              } @else {
+                <div class="chat-item-main">
+                  <span class="chat-item-title">{{ chat.title }}</span>
+                  <span class="chat-item-time">
+                    @if (chat.noteId) {
+                      <span class="chat-scope-tag">Note: {{ chat.noteTitle || 'Deleted' }}</span> ·
+                    }
+                    {{ relativeTime(chat.updatedAt) }}
+                  </span>
+                </div>
+                <div class="chat-item-actions">
+                  <button
+                    type="button"
+                    class="item-icon-btn"
+                    title="Rename chat"
+                    aria-label="Rename chat"
+                    (click)="startRename(chat, $event)"
+                  >
+                    ✎
+                  </button>
+                  <button
+                    type="button"
+                    class="item-icon-btn danger"
+                    title="Delete chat"
+                    aria-label="Delete chat"
+                    (click)="deleteChat(chat, $event)"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="3 6 5 6 21 6" />
+                      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                      <path d="M10 11v6" />
+                      <path d="M14 11v6" />
+                      <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                    </svg>
+                  </button>
+                </div>
+              }
+            </div>
+          }
+        }
+      </div>
+    </aside>
+  }
+
+  <!-- Main Chat Canvas -->
+  <main class="chat-main">
+    <header class="chat-header">
+      <div class="chat-header-left">
+        <button
+          type="button"
+          class="ghost-btn small-btn"
+          (click)="sidebarCollapsed.set(!sidebarCollapsed())"
+        >
+          {{ sidebarCollapsed() ? 'Show chats' : 'Hide chats' }}
+        </button>
+
+        @if (activeChat(); as chat) {
+          @if (editingChatId() === chat.id) {
+            <input
+              type="text"
+              class="header-rename-input"
+              maxlength="200"
+              [ngModel]="editingTitle()"
+              (ngModelChange)="editingTitle.set($event)"
+              (keydown)="onRenameKeyDown($event, chat.id)"
+              (blur)="saveRename(chat.id)"
+              autofocus
+            />
+          } @else {
+            <h1 class="chat-title" (dblclick)="startRename(chat)">{{ chat.title }}</h1>
+            @if (chat.noteId) {
+              <button
+                type="button"
+                class="scope-pill note-scope"
+                (click)="openNote(chat.noteId)"
+                [title]="'Scoped to note: ' + (chat.noteTitle || 'Deleted note')"
+              >
+                Scope: {{ chat.noteTitle || 'Deleted note' }} ↗
+              </button>
+            } @else {
+              <span class="scope-pill">Scope: All notes</span>
+            }
+            <button
+              type="button"
+              class="ghost-btn small-btn"
+              (click)="startRename(chat)"
+              title="Rename chat"
+            >
+              Rename
+            </button>
+          }
+        } @else {
+          <h1 class="chat-title">New Chat</h1>
+        }
+      </div>
+
+      @if (activeChat(); as chat) {
+        <button type="button" class="danger-btn small-btn" (click)="deleteChat(chat)">
+          Delete
+        </button>
+      }
+    </header>
+
+    <div class="chat-messages">
+      <div class="chat-messages-inner">
+        @if (loadingMessages()) {
+          <div class="chat-empty">Loading conversation...</div>
+        } @else if (messages().length === 0) {
+          <div class="chat-empty">
+            <div class="empty-icon">✦</div>
+            <h2>Ask anything about your notes</h2>
+            <p>Conversations are saved automatically so you can revisit and rename them anytime.</p>
+            <div class="sample-prompts">
+              @for (prompt of samplePrompts; track prompt) {
+                <button type="button" class="prompt-chip" (click)="usePrompt(prompt)">
+                  {{ prompt }}
+                </button>
+              }
+            </div>
+          </div>
+        } @else {
+          @for (msg of messages(); track msg.id) {
+            <div class="msg-row" [class.msg-user]="msg.role === 'user'" [class.msg-assistant]="msg.role === 'assistant'">
+              <div class="msg-bubble">
+                @if (msg.role === 'assistant') {
+                  <div
+                    class="msg-markdown md-preview"
+                    [innerHTML]="msg.html"
+                    (click)="onAnswerClick($event, msg)"
+                  ></div>
+                } @else {
+                  <p class="msg-text">{{ msg.content }}</p>
+                }
+
+                @if (msg.citations.length > 0) {
+                  <div class="cite-chips">
+                    @for (cite of msg.citations; track cite.label) {
+                      <button
+                        type="button"
+                        class="cite-chip"
+                        [class.active]="activeCitation()?.label === cite.label && activeCitation()?.noteId === cite.noteId"
+                        (click)="selectCitation(cite)"
+                      >
+                        <span class="cite-chip-num">{{ cite.label }}</span>
+                        <span>{{ cite.noteTitle }}@if (cite.pageNumber) { · p. {{ cite.pageNumber }} }</span>
+                      </button>
+                    }
+                  </div>
+
+                  <div class="source-list">
+                    @for (card of noteCards(msg); track card.noteId) {
+                      <button type="button" class="source-card" (click)="openNote(card.noteId)">
+                        <div class="source-card-top">
+                          <span class="source-title">{{ card.title }}</span>
+                          <span class="source-score">{{ (card.similarity * 100).toFixed(0) }}%</span>
+                        </div>
+                        <p class="source-snippet">{{ card.snippet }}</p>
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+          }
+
+          @if (sending()) {
+            <div class="msg-row msg-assistant">
+              <div class="msg-bubble thinking">
+                <span class="thinking-dot"></span>
+                Searching your notes...
+              </div>
+            </div>
+          }
+        }
+      </div>
+    </div>
+
+    @if (activeCitation(); as cite) {
+      <div class="citation-bar">
+        <div class="citation-bar-head">
+          <span class="cite-badge">{{ cite.label }}</span>
+          <span class="citation-bar-title">
+            {{ cite.noteTitle }}@if (cite.pageNumber) { · p. {{ cite.pageNumber }} }
+          </span>
+          <button type="button" class="ghost-btn small-btn" (click)="openCitationInNotes(cite)">
+            Open in Notes ↗
+          </button>
+          <button type="button" class="ghost-btn small-btn" (click)="activeCitation.set(null)">
+            Close
+          </button>
+        </div>
+        <p class="citation-bar-text">{{ cite.text }}</p>
+      </div>
+    }
+
+    <form class="chat-composer" (ngSubmit)="send()">
+      <div class="composer-box">
+        <textarea
+          rows="2"
+          class="composer-input"
+          name="query"
+          [ngModel]="query()"
+          (ngModelChange)="query.set($event)"
+          (keydown)="onComposerKeyDown($event)"
+          placeholder="Ask anything about your notes... (Enter to send)"
+          [disabled]="sending()"
+        ></textarea>
+        <button type="submit" class="send-btn" [disabled]="sending() || !query().trim()">
+          {{ sending() ? 'Sending...' : 'Send' }}
+        </button>
+      </div>
+    </form>
+  </main>
+</div>
