@@ -27,8 +27,13 @@ export class DocumentViewerComponent implements OnDestroy {
   private sub?: Subscription;
 
   private readonly rawUrl = signal<string | null>(null);
+  private loadedDocId: string | null = null;
+  private fetchedAt = 0;
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
+
+  // Refresh before the 5-minute B2 presigned URL expires.
+  private static readonly MAX_URL_AGE_MS = 4 * 60 * 1000;
 
   // One iframe, keyed by jumpId in the template. Empty while the preview URL is loading.
   readonly frames = computed<{ key: number; src: SafeResourceUrl }[]>(() => {
@@ -44,7 +49,14 @@ export class DocumentViewerComponent implements OnDestroy {
   constructor() {
     effect(() => {
       const documentId = this.document().id;
-      untracked(() => this.loadPreview(documentId));
+      // Track jumpId so a citation click on an already-open PDF refreshes an expired URL.
+      this.jumpId();
+      untracked(() => {
+        const isExpired = Date.now() - this.fetchedAt >= DocumentViewerComponent.MAX_URL_AGE_MS;
+        if (documentId !== this.loadedDocId || !this.rawUrl() || isExpired) {
+          this.loadPreview(documentId);
+        }
+      });
     });
   }
 
@@ -63,8 +75,10 @@ export class DocumentViewerComponent implements OnDestroy {
     this.rawUrl.set(null);
 
     // Presigned URLs expire after 5 minutes; fetch a fresh one each time the viewer opens.
+    this.loadedDocId = documentId;
     this.sub = this.documentsApi.getPreviewUrl(documentId).subscribe({
       next: ({ url }) => {
+        this.fetchedAt = Date.now();
         this.rawUrl.set(url);
         this.loading.set(false);
       },
