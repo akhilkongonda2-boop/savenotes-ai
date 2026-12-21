@@ -1,5 +1,4 @@
 import { loadEnv } from "../config/env.js";
-import { getRequestAuthHeader } from "../context/auth-context.js";
 
 export type ContentType = "text" | "markdown" | "code_snippet" | "document";
 
@@ -39,12 +38,11 @@ export interface AskResponse {
   citations: AskCitation[];
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, authHeader?: string, init: RequestInit = {}): Promise<T> {
   const { apiBaseUrl, apiKey } = loadEnv();
-  const requestAuth = getRequestAuthHeader();
-  const authHeader = requestAuth || (apiKey ? `Bearer ${apiKey}` : "");
+  const resolvedAuth = authHeader || (apiKey ? `Bearer ${apiKey}` : "");
 
-  if (!authHeader) {
+  if (!resolvedAuth) {
     throw new Error(
       "Missing API key. Send an Authorization: Bearer sn_... header or set SAVENOTES_API_KEY in mcp-server/.env."
     );
@@ -54,7 +52,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     ...init,
     headers: {
       ...(init.body ? { "Content-Type": "application/json" } : {}),
-      Authorization: authHeader,
+      Authorization: resolvedAuth,
       ...(init.headers ?? {})
     }
   });
@@ -68,21 +66,24 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const saveNotesClient = {
-  listNotes(page = 1, limit = 20): Promise<NotesListResponse> {
-    return request<NotesListResponse>(`/notes?page=${page}&limit=${limit}`);
+  listNotes(page = 1, limit = 20, authHeader?: string): Promise<NotesListResponse> {
+    return request<NotesListResponse>(`/notes?page=${page}&limit=${limit}`, authHeader);
   },
 
-  getNote(id: string): Promise<{ note: Note }> {
-    return request<{ note: Note }>(`/notes/${id}`);
+  getNote(id: string, authHeader?: string): Promise<{ note: Note }> {
+    return request<{ note: Note }>(`/notes/${id}`, authHeader);
   },
 
-  createNote(payload: {
-    title: string;
-    content: string;
-    contentType?: ContentType;
-    tags?: string[];
-  }): Promise<{ note: Note }> {
-    return request<{ note: Note }>("/notes", {
+  createNote(
+    payload: {
+      title: string;
+      content: string;
+      contentType?: ContentType;
+      tags?: string[];
+    },
+    authHeader?: string
+  ): Promise<{ note: Note }> {
+    return request<{ note: Note }>("/notes", authHeader, {
       method: "POST",
       body: JSON.stringify(payload)
     });
@@ -95,22 +96,23 @@ export const saveNotesClient = {
       content?: string;
       contentType?: ContentType;
       tags?: string[];
-    }
+    },
+    authHeader?: string
   ): Promise<{ note: Note }> {
-    return request<{ note: Note }>(`/notes/${id}`, {
+    return request<{ note: Note }>(`/notes/${id}`, authHeader, {
       method: "PUT",
       body: JSON.stringify(payload)
     });
   },
 
-  deleteNote(id: string): Promise<{ success: boolean }> {
-    return request<{ success: boolean }>(`/notes/${id}`, {
+  deleteNote(id: string, authHeader?: string): Promise<{ success: boolean }> {
+    return request<{ success: boolean }>(`/notes/${id}`, authHeader, {
       method: "DELETE"
     });
   },
 
-  askNotes(query: string): Promise<AskResponse> {
-    return request<AskResponse>("/ai/ask", {
+  askNotes(query: string, authHeader?: string): Promise<AskResponse> {
+    return request<AskResponse>("/ai/ask", authHeader, {
       method: "POST",
       body: JSON.stringify({ query })
     });

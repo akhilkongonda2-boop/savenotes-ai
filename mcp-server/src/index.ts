@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
-import { runWithAuthHeader } from "./context/auth-context.js";
 import { registerNotesTools } from "./tools/notes.tools.js";
 
 // Cloud hosts (Render, etc.) inject PORT and need 0.0.0.0. Locally we stay on 127.0.0.1.
@@ -12,34 +11,23 @@ const PORT = Number(process.env.PORT || process.env.MCP_PORT || 3100);
 
 const sessions = new Map<string, StreamableHTTPServerTransport>();
 
-function header(req: IncomingMessage, name: string): string | undefined {
+function getHeader(req: FastifyRequest, name: string): string | undefined {
   const value = req.headers[name];
   return Array.isArray(value) ? value[0] : value;
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { "content-type": "application/json" });
-  res.end(JSON.stringify(body));
-}
-
-function readJsonBody(req: IncomingMessage): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
-      const raw = Buffer.concat(chunks).toString("utf8");
-      if (!raw) {
-        resolve(undefined);
-        return;
+// Short label for each JSON-RPC message, e.g. "initialize", "tools/list", "tools/call:ask_notes".
+function describeRequest(body: unknown): string {
+  const messages = Array.isArray(body) ? body : [body];
+  return messages
+    .map((msg) => {
+      if (!msg || typeof msg !== "object" || !("method" in msg)) {
+        return "response";
       }
-      try {
-        resolve(JSON.parse(raw));
-      } catch (error) {
-        reject(error);
-      }
-    });
-    req.on("error", reject);
-  });
+      const { method, params } = msg as { method: string; params?: { name?: string } };
+      return method === "tools/call" && params?.name ? `tools/call:${params.name}` : method;
+    })
+    .join(", ");
 }
 
 function isInit(body: unknown): boolean {
@@ -58,114 +46,100 @@ function createMcpServer() {
   return server;
 }
 
-async function handleMcp(req: IncomingMessage, res: ServerResponse) {
-  const sessionId = header(req, "mcp-session-id");
-  const method = req.method ?? "GET";
+const app = Fastify({ logger: false });
 
-  if (method === "POST") {
-    let body: unknown;
-    try {
-      body = await readJsonBody(req);
-    } catch {
-      sendJson(res, 400, {
-        jsonrpc: "2.0",
-        error: { code: -32700, message: "Parse error" },
-        id: null
-      });
-      return;
-    }
-
-    const existing = sessionId ? sessions.get(sessionId) : undefined;
-    if (existing) {
-      await existing.handleRequest(req, res, body);
-      return;
-    }
-
-    if (!sessionId && isInit(body)) {
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: () => randomUUID(),
-        onsessioninitialized: (id) => {
-          sessions.set(id, transport);
-        }
-      });
-
-      transport.onclose = () => {
-        if (transport.sessionId) {
-          sessions.delete(transport.sessionId);
-        }
-      };
-
-      await createMcpServer().connect(transport);
-      await transport.handleRequest(req, res, body);
-      return;
-    }
-
-    if (sessionId) {
-      sendJson(res, 404, {
-        jsonrpc: "2.0",
-        error: { code: -32001, message: "Session not found" },
-        id: null
-      });
-      return;
-    }
-
-    sendJson(res, 400, {
+app.setErrorHandler((error: Error & { statusCode?: number; code?: string }, _req, reply) => {
+  if (error.statusCode === 400 && error.code === "FST_ERR_CTP_INVALID_JSON_BODY") {
+    return reply.code(400).send({
       jsonrpc: "2.0",
-      error: { code: -32000, message: "Bad Request: No valid session ID provided" },
+      error: { code: -32700, message: "Parse error" },
       id: null
     });
+  }
+
+  console.error("MCP request failed:", error);
+  if (!reply.sent) {
+    return reply.code(error.statusCode ?? 500).send({
+      jsonrpc: "2.0",
+      error: { code: -32603, message: "Internal server error" },
+      id: null
+    });
+  }
+});
+
+// Health check for cloud hosts. Unauthenticated and returns no data.
+app.get("/health", async () => ({ status: "ok" }));
+
+app.post("/mcp", async (req, reply) => {
+  const sessionId = getHeader(req, "mcp-session-id");
+  const body = req.body;
+  console.log(`[mcp] POST session=${sessionId ?? "none"} ${describeRequest(body)}`);
+
+  const existing = sessionId ? sessions.get(sessionId) : undefined;
+  if (existing) {
+    reply.hijack();
+    await existing.handleRequest(req.raw, reply.raw, body);
     return;
   }
 
-  if (method === "GET" || method === "DELETE") {
-    if (!sessionId || !sessions.has(sessionId)) {
-      sendJson(res, sessionId ? 404 : 400, {
-        jsonrpc: "2.0",
-        error: {
-          code: sessionId ? -32001 : -32000,
-          message: sessionId ? "Session not found" : "Missing session ID"
-        },
-        id: null
-      });
-      return;
-    }
+  if (!sessionId && isInit(body)) {
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      onsessioninitialized: (id) => {
+        sessions.set(id, transport);
+        console.log(`[mcp] new session=${id}`);
+      }
+    });
 
-    await sessions.get(sessionId)!.handleRequest(req, res);
+    transport.onclose = () => {
+      if (transport.sessionId) {
+        sessions.delete(transport.sessionId);
+      }
+    };
+
+    await createMcpServer().connect(transport);
+    reply.hijack();
+    await transport.handleRequest(req.raw, reply.raw, body);
     return;
   }
 
-  res.writeHead(405, { allow: "GET, POST, DELETE" });
-  res.end();
+  if (sessionId) {
+    return reply.code(404).send({
+      jsonrpc: "2.0",
+      error: { code: -32001, message: "Session not found" },
+      id: null
+    });
+  }
+
+  return reply.code(400).send({
+    jsonrpc: "2.0",
+    error: { code: -32000, message: "Bad Request: No valid session ID provided" },
+    id: null
+  });
+});
+
+async function handleSessionRequest(req: FastifyRequest, reply: FastifyReply) {
+  const sessionId = getHeader(req, "mcp-session-id");
+  console.log(`[mcp] ${req.method} session=${sessionId ?? "none"}`);
+  const existing = sessionId ? sessions.get(sessionId) : undefined;
+
+  if (!existing) {
+    return reply.code(sessionId ? 404 : 400).send({
+      jsonrpc: "2.0",
+      error: {
+        code: sessionId ? -32001 : -32000,
+        message: sessionId ? "Session not found" : "Missing session ID"
+      },
+      id: null
+    });
+  }
+
+  reply.hijack();
+  await existing.handleRequest(req.raw, reply.raw);
 }
 
-const httpServer = createServer(async (req, res) => {
-  const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+app.get("/mcp", handleSessionRequest);
+app.delete("/mcp", handleSessionRequest);
 
-  // Health check for cloud hosts. Unauthenticated and returns no data.
-  if (pathname === "/health" && req.method === "GET") {
-    sendJson(res, 200, { status: "ok" });
-    return;
-  }
-
-  if (pathname !== "/mcp") {
-    sendJson(res, 404, { message: "Not found" });
-    return;
-  }
-
-  try {
-    await runWithAuthHeader(header(req, "authorization"), () => handleMcp(req, res));
-  } catch (error) {
-    console.error("MCP request failed:", error);
-    if (!res.headersSent) {
-      sendJson(res, 500, {
-        jsonrpc: "2.0",
-        error: { code: -32603, message: "Internal server error" },
-        id: null
-      });
-    }
-  }
-});
-
-httpServer.listen(PORT, HOST, () => {
-  console.log(`SaveNotes MCP streamable HTTP listening at http://${HOST}:${PORT}/mcp`);
-});
+await app.listen({ port: PORT, host: HOST });
+console.log(`SaveNotes MCP streamable HTTP listening at http://${HOST}:${PORT}/mcp`);

@@ -4,6 +4,13 @@ import { saveNotesClient } from "../services/savenotes.client.js";
 
 const contentTypeEnum = z.enum(["text", "markdown", "code_snippet", "document"]);
 
+function getAuthHeader(extra: {
+  requestInfo?: { headers?: Record<string, string | string[] | undefined> };
+}): string | undefined {
+  const value = extra.requestInfo?.headers?.["authorization"];
+  return Array.isArray(value) ? value[0] : value;
+}
+
 export function registerNotesTools(server: McpServer): void {
   server.tool(
     "list_notes",
@@ -12,8 +19,8 @@ export function registerNotesTools(server: McpServer): void {
       page: z.number().int().min(1).default(1).describe("Page number (1-based)"),
       limit: z.number().int().min(1).max(100).default(20).describe("Notes per page")
     },
-    async ({ page, limit }) => {
-      const data = await saveNotesClient.listNotes(page, limit);
+    async ({ page, limit }, extra) => {
+      const data = await saveNotesClient.listNotes(page, limit, getAuthHeader(extra));
       return {
         content: [{ type: "text", text: JSON.stringify(data, null, 2) }]
       };
@@ -26,8 +33,8 @@ export function registerNotesTools(server: McpServer): void {
     {
       id: z.string().uuid().describe("Note UUID")
     },
-    async ({ id }) => {
-      const data = await saveNotesClient.getNote(id);
+    async ({ id }, extra) => {
+      const data = await saveNotesClient.getNote(id, getAuthHeader(extra));
       return {
         content: [{ type: "text", text: JSON.stringify(data.note, null, 2) }]
       };
@@ -43,8 +50,11 @@ export function registerNotesTools(server: McpServer): void {
       contentType: contentTypeEnum.optional().describe("Content format"),
       tags: z.array(z.string().min(1)).optional().describe("Optional tags")
     },
-    async ({ title, content, contentType, tags }) => {
-      const data = await saveNotesClient.createNote({ title, content, contentType, tags });
+    async ({ title, content, contentType, tags }, extra) => {
+      const data = await saveNotesClient.createNote(
+        { title, content, contentType, tags },
+        getAuthHeader(extra)
+      );
       return {
         content: [{ type: "text", text: JSON.stringify(data.note, null, 2) }]
       };
@@ -61,8 +71,12 @@ export function registerNotesTools(server: McpServer): void {
       contentType: contentTypeEnum.optional().describe("Updated content format"),
       tags: z.array(z.string().min(1)).optional().describe("Updated tags")
     },
-    async ({ id, title, content, contentType, tags }) => {
-      const data = await saveNotesClient.updateNote(id, { title, content, contentType, tags });
+    async ({ id, title, content, contentType, tags }, extra) => {
+      const data = await saveNotesClient.updateNote(
+        id,
+        { title, content, contentType, tags },
+        getAuthHeader(extra)
+      );
       return {
         content: [{ type: "text", text: JSON.stringify(data.note, null, 2) }]
       };
@@ -75,8 +89,8 @@ export function registerNotesTools(server: McpServer): void {
     {
       id: z.string().uuid().describe("Note UUID")
     },
-    async ({ id }) => {
-      const data = await saveNotesClient.deleteNote(id);
+    async ({ id }, extra) => {
+      const data = await saveNotesClient.deleteNote(id, getAuthHeader(extra));
       return {
         content: [{ type: "text", text: JSON.stringify(data, null, 2) }]
       };
@@ -89,8 +103,8 @@ export function registerNotesTools(server: McpServer): void {
     {
       query: z.string().min(1).max(2000).describe("Question to ask your notes")
     },
-    async ({ query }) => {
-      const data = await saveNotesClient.askNotes(query);
+    async ({ query }, extra) => {
+      const data = await saveNotesClient.askNotes(query, getAuthHeader(extra));
       return {
         content: [{ type: "text", text: JSON.stringify(data, null, 2) }]
       };
