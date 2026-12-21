@@ -112,6 +112,9 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
 
   // Selection & draft state
   readonly activeNoteId = signal<string | null>(null);
+  // Holds the open note directly so navigating to an off-page note or changing
+  // sidebar pages does not clear the editor when `notes()` is replaced.
+  readonly openedNote = signal<Note | null>(null);
   readonly isCreatingNew = signal(false);
   readonly draftTitle = signal('');
   readonly draftContent = signal('');
@@ -137,7 +140,15 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
 
   readonly activeNote = computed(() => {
     const id = this.activeNoteId();
-    return id ? (this.notes().find((n) => n.id === id) ?? null) : null;
+    if (!id) {
+      return null;
+    }
+    const inPage = this.notes().find((n) => n.id === id);
+    if (inPage) {
+      return inPage;
+    }
+    const opened = this.openedNote();
+    return opened?.id === id ? opened : null;
   });
 
   readonly activeDocument = computed(() => {
@@ -264,6 +275,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
           }
         } else if (!routeNoteId && this.activeNoteId() && !this.isCreatingNew()) {
           this.activeNoteId.set(null);
+          this.openedNote.set(null);
         }
       })
     );
@@ -368,6 +380,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     this.citationTarget.set(null);
     this.isCreatingNew.set(false);
     this.activeNoteId.set(note.id);
+    this.openedNote.set(note);
     this.draftTitle.set(note.title);
     this.draftContent.set(note.content);
     this.draftContentType.set(note.contentType);
@@ -390,7 +403,11 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
 
     this.notesApi.getOne(noteId).subscribe({
       next: (note) => {
-        this.notes.update((list) => [note, ...list.filter((n) => n.id !== note.id)]);
+        this.notes.update((list) =>
+          list.some((n) => n.id === note.id)
+            ? list.map((n) => (n.id === note.id ? note : n))
+            : list
+        );
         this.selectNote(note, syncUrl);
         onSelected?.();
       },
@@ -469,6 +486,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   startNewNote(): void {
     this.isCreatingNew.set(true);
     this.activeNoteId.set(null);
+    this.openedNote.set(null);
     this.draftTitle.set('');
     this.draftContent.set('');
     this.draftContentType.set('text');
@@ -529,6 +547,9 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
           const rest = list.filter((n) => n.id !== updated.id);
           return [updated, ...rest];
         });
+        if (this.activeNoteId() === updated.id) {
+          this.openedNote.set(updated);
+        }
         this.draftTitle.set(updated.title);
         this.draftContent.set(updated.content);
         this.draftContentType.set(updated.contentType);
@@ -616,6 +637,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
         const deletedSet = new Set(ids);
         if (this.activeNoteId() && deletedSet.has(this.activeNoteId()!)) {
           this.activeNoteId.set(null);
+          this.openedNote.set(null);
           if (this.route.snapshot.paramMap.get('id')) {
             void this.router.navigate(['/notes'], { replaceUrl: true });
           }
@@ -658,6 +680,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
           this.selectNote(remaining[0]);
         } else {
           this.activeNoteId.set(null);
+          this.openedNote.set(null);
           this.isCreatingNew.set(false);
           if (this.route.snapshot.paramMap.get('id')) {
             void this.router.navigate(['/notes'], { replaceUrl: true });
@@ -776,7 +799,9 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   private applyIndexingStatus(event: NoteIndexingStatusEvent): void {
-    const target = this.notes().find((n) => n.id === event.noteId);
+    const target =
+      this.notes().find((n) => n.id === event.noteId) ??
+      (this.openedNote()?.id === event.noteId ? this.openedNote() : null);
 
     this.notes.update((list) =>
       list.map((note) =>
@@ -784,6 +809,12 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
           ? { ...note, indexingStatus: event.indexingStatus }
           : note
       )
+    );
+
+    this.openedNote.update((opened) =>
+      opened && opened.id === event.noteId && opened.indexingStatus !== event.indexingStatus
+        ? { ...opened, indexingStatus: event.indexingStatus }
+        : opened
     );
 
     // For document notes, hydrate the newly extracted text and pageCount as soon as indexing finishes.
@@ -796,6 +827,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
           const wasActive = this.activeNoteId() === fresh.id;
           const hadUnsaved = this.hasUnsavedChanges();
           this.notes.update((list) => list.map((n) => (n.id === fresh.id ? fresh : n)));
+          this.openedNote.update((opened) => (opened?.id === fresh.id ? fresh : opened));
           if (wasActive && !hadUnsaved) {
             this.draftContent.set(fresh.content);
           }
