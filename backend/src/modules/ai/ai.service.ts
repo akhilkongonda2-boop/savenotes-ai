@@ -167,21 +167,19 @@ function buildSourcesFromCitations(
   };
 }
 
-export async function askNotes(
-  userId: string,
-  query: string,
-  noteId?: string
-): Promise<AskResponse> {
-  const trimmed = query.trim();
-  if (!trimmed) {
-    throw httpError("Query cannot be empty", 400);
-  }
+// Reciprocal Rank Fusion constant. Standard value: keeps top ranks from dominating
+// while still rewarding chunks that both searches find.
+const RRF_K = 60;
 
-  const [queryVector] = await embedTexts([trimmed]);
-  const vectorLiteral = toVectorLiteral(queryVector);
+// Vector search: semantic matches above the similarity cutoff.
+async function fetchVectorCandidates(
+  userId: string,
+  vectorLiteral: string,
+  noteId?: string
+): Promise<RetrievedChunkRow[]> {
   const noteFilter = noteId ? "AND nc.note_id = :noteId" : "";
 
-  const candidates = await sequelize.query<RetrievedChunkRow>(
+  return sequelize.query<RetrievedChunkRow>(
     `SELECT
        nc.id AS chunk_id,
        nc.note_id,
@@ -210,6 +208,125 @@ export async function askNotes(
       type: QueryTypes.SELECT
     }
   );
+}
+
+async function fetchUserNoteIds(userId: string, noteId?: string): Promise<string[]> {
+  const noteFilter = noteId ? "AND id = :noteId" : "";
+  const rows = await sequelize.query<{ id: string }>(
+    `SELECT id FROM notes WHERE user_id = :userId ${noteFilter}`,
+    {
+      replacements: { userId, ...(noteId ? { noteId } : {}) },
+      type: QueryTypes.SELECT
+    }
+  );
+
+  return rows.map((row) => row.id);
+}
+
+// Keyword search: BM25 over chunk text. No similarity cutoff, because a keyword
+// match is a term match. Only chunks with a real term match (score < 0) are kept.
+async function fetchKeywordCandidates(
+  query: string,
+  noteIds: string[],
+  vectorLiteral: string
+): Promise<RetrievedChunkRow[]> {
+  if (noteIds.length === 0) {
+    return [];
+  }
+
+  return sequelize.query<RetrievedChunkRow>(
+    `WITH ranked AS (
+       SELECT nc.id AS chunk_id,
+              nc.note_id,
+              nc.chunk_index,
+              nc.page_number,
+              nc.chunk_text,
+              nc.token_count,
+              nc.chunk_tsv <@> to_bm25query(to_tsvector('english', :query), 'note_chunks_chunk_tsv_bm25_idx') AS bm25_score
+       FROM note_chunks nc
+       WHERE nc.note_id IN (:noteIds)
+       ORDER BY bm25_score
+       LIMIT :limit
+     )
+     SELECT r.chunk_id,
+            r.note_id,
+            n.title AS note_title,
+            r.chunk_index,
+            r.page_number,
+            r.chunk_text,
+            r.token_count,
+            COALESCE(1 - (ne.embedding <=> CAST(:queryVector AS vector)), 0) AS similarity
+     FROM ranked r
+     JOIN notes n ON n.id = r.note_id
+     LEFT JOIN note_embeddings ne ON ne.chunk_id = r.chunk_id
+     WHERE r.bm25_score < 0
+     ORDER BY r.bm25_score`,
+    {
+      replacements: {
+        query,
+        noteIds,
+        queryVector: vectorLiteral,
+        limit: RAW_CANDIDATE_LIMIT
+      },
+      type: QueryTypes.SELECT
+    }
+  );
+}
+
+// Merges both ranked lists. A chunk's score is the sum of 1 / (RRF_K + rank)
+// across the lists it appears in.
+function mergeWithRrf(
+  vectorRows: RetrievedChunkRow[],
+  keywordRows: RetrievedChunkRow[]
+): RetrievedChunkRow[] {
+  const fused = new Map<string, { row: RetrievedChunkRow; score: number }>();
+
+  for (const rows of [vectorRows, keywordRows]) {
+    rows.forEach((row, index) => {
+      const contribution = 1 / (RRF_K + index + 1);
+      const existing = fused.get(row.chunk_id);
+
+      if (existing) {
+        existing.score += contribution;
+      } else {
+        fused.set(row.chunk_id, { row, score: contribution });
+      }
+    });
+  }
+
+  return [...fused.values()]
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.row);
+}
+
+export async function retrieveCandidates(
+  userId: string,
+  query: string,
+  noteId?: string
+): Promise<RetrievedChunkRow[]> {
+  const [queryVector] = await embedTexts([query]);
+  const vectorLiteral = toVectorLiteral(queryVector);
+
+  const [vectorRows, noteIds] = await Promise.all([
+    fetchVectorCandidates(userId, vectorLiteral, noteId),
+    fetchUserNoteIds(userId, noteId)
+  ]);
+  const keywordRows = await fetchKeywordCandidates(query, noteIds, vectorLiteral);
+
+  return mergeWithRrf(vectorRows, keywordRows);
+}
+
+export async function askNotes(
+  userId: string,
+  query: string,
+  noteId?: string
+): Promise<AskResponse> {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    throw httpError("Query cannot be empty", 400);
+  }
+
+  const candidates = await retrieveCandidates(userId, trimmed, noteId);
 
   if (candidates.length === 0) {
     return {
