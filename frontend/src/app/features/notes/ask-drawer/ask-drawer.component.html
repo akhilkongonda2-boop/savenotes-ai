@@ -3,9 +3,17 @@
   <button
     type="button"
     class="ask-fab"
-    (click)="open()"
+    [class.custom-pos]="fabPos() !== null"
+    [class.dragging]="fabDragging()"
+    [style.left.px]="fabPos()?.x ?? null"
+    [style.top.px]="fabPos()?.y ?? null"
+    (pointerdown)="onFabPointerDown($event)"
+    (pointermove)="onFabPointerMove($event)"
+    (pointerup)="onFabPointerUp($event)"
+    (pointercancel)="onFabPointerUp($event)"
+    (click)="onFabClick()"
     aria-label="Open Ask AI assistant"
-    title="Ask SaveNotes AI"
+    title="Ask SaveNotes AI (drag to move)"
   >
     <span class="ask-fab-icon">✦</span>
     <span class="ask-fab-label">Ask AI</span>

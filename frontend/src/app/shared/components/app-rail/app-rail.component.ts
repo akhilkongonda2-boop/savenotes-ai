@@ -265,30 +265,39 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
       .app-rail {
         width: 100%;
         height: 58px;
-        flex-direction: row;
-        justify-content: space-between;
-        padding: 4px 10px env(safe-area-inset-bottom, 4px);
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 4px;
+        padding: 4px 8px;
         border-right: none;
         border-top: 1px solid var(--border);
         z-index: 600;
       }
 
+      /* Lets Notes, Chats, MCP and Account share one four-column grid. */
       .rail-top,
       .rail-bottom {
-        flex-direction: row;
-        width: auto;
-        gap: 6px;
+        display: contents;
       }
 
-      .rail-brand {
+      /* The theme switch is in the Account menu on mobile. */
+      .rail-brand,
+      .rail-bottom > .rail-item {
         display: none;
       }
 
       .rail-item,
       .rail-profile-btn {
-        width: auto;
-        min-width: 54px;
-        padding: 5px 8px;
+        width: 100%;
+        height: 48px;
+        justify-content: center;
+        padding: 4px;
+      }
+
+      .rail-avatar {
+        width: 22px;
+        height: 22px;
+        font-size: 0.7rem;
       }
 
       .account-menu {

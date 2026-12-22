@@ -509,7 +509,9 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   onContentScroll(event: Event): void {
     const mirror = this.highlightMirror()?.nativeElement;
     if (mirror) {
-      mirror.scrollTop = (event.target as HTMLElement).scrollTop;
+      const source = event.target as HTMLElement;
+      mirror.scrollTop = source.scrollTop;
+      mirror.scrollLeft = source.scrollLeft;
     }
   }
 

@@ -54,6 +54,19 @@ export class AskDrawerComponent {
   readonly selectedScopeNoteId = signal<string>('');
   readonly noteMenuOpen = signal(false);
 
+  // Draggable Ask AI button position (null = default bottom-right CSS position)
+  readonly fabPos = signal<{ x: number; y: number } | null>(this.readSavedFabPos());
+  readonly fabDragging = signal(false);
+  private dragStartX = 0;
+  private dragStartY = 0;
+  private dragOriginX = 0;
+  private dragOriginY = 0;
+  private dragWidth = 110;
+  private dragHeight = 42;
+  private dragPointerId: number | null = null;
+  private movedDuringDrag = false;
+  private suppressNextClick = false;
+
   readonly selectedScopeNoteTitle = computed(() => {
     const id = this.selectedScopeNoteId();
     const note = this.notes().find((n) => n.id === id);
@@ -96,6 +109,107 @@ export class AskDrawerComponent {
     if (this.noteMenuOpen()) {
       this.noteMenuOpen.set(false);
     }
+  }
+
+  @HostListener('window:resize')
+  onWindowResize(): void {
+    const pos = this.fabPos();
+    if (pos) {
+      this.fabPos.set(this.clampFabPos(pos.x, pos.y, this.dragWidth, this.dragHeight));
+    }
+  }
+
+  onFabPointerDown(event: PointerEvent): void {
+    if (event.button !== 0 && event.pointerType === 'mouse') {
+      return;
+    }
+    const target = event.currentTarget as HTMLElement;
+    const rect = target.getBoundingClientRect();
+    this.dragPointerId = event.pointerId;
+    this.dragStartX = event.clientX;
+    this.dragStartY = event.clientY;
+    this.dragOriginX = rect.left;
+    this.dragOriginY = rect.top;
+    this.dragWidth = rect.width;
+    this.dragHeight = rect.height;
+    this.movedDuringDrag = false;
+    target.setPointerCapture(event.pointerId);
+  }
+
+  onFabPointerMove(event: PointerEvent): void {
+    if (this.dragPointerId !== event.pointerId) {
+      return;
+    }
+    const dx = event.clientX - this.dragStartX;
+    const dy = event.clientY - this.dragStartY;
+    if (!this.movedDuringDrag && Math.hypot(dx, dy) < 6) {
+      return;
+    }
+    this.movedDuringDrag = true;
+    this.fabDragging.set(true);
+    const next = this.clampFabPos(
+      this.dragOriginX + dx,
+      this.dragOriginY + dy,
+      this.dragWidth,
+      this.dragHeight
+    );
+    this.fabPos.set(next);
+  }
+
+  onFabPointerUp(event: PointerEvent): void {
+    if (this.dragPointerId !== event.pointerId) {
+      return;
+    }
+    const target = event.currentTarget as HTMLElement;
+    if (target.hasPointerCapture(event.pointerId)) {
+      target.releasePointerCapture(event.pointerId);
+    }
+    this.dragPointerId = null;
+    this.fabDragging.set(false);
+    if (this.movedDuringDrag) {
+      this.suppressNextClick = true;
+      const pos = this.fabPos();
+      if (pos) {
+        try {
+          localStorage.setItem('savenotes_ask_fab_pos', JSON.stringify(pos));
+        } catch {
+          // ignore storage errors
+        }
+      }
+    }
+  }
+
+  onFabClick(): void {
+    if (this.suppressNextClick) {
+      this.suppressNextClick = false;
+      return;
+    }
+    this.open();
+  }
+
+  private clampFabPos(x: number, y: number, width: number, height: number): { x: number; y: number } {
+    const pad = 8;
+    const bottomSafe = window.innerWidth <= 820 ? 68 : 12;
+    const maxX = Math.max(pad, window.innerWidth - width - pad);
+    const maxY = Math.max(pad, window.innerHeight - height - bottomSafe);
+    return {
+      x: Math.round(Math.min(Math.max(x, pad), maxX)),
+      y: Math.round(Math.min(Math.max(y, pad), maxY))
+    };
+  }
+
+  private readSavedFabPos(): { x: number; y: number } | null {
+    try {
+      const raw = localStorage.getItem('savenotes_ask_fab_pos');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
+      if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+        return this.clampFabPos(parsed.x, parsed.y, 110, 42);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
   }
 
   open(): void {

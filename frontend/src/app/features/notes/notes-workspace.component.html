@@ -546,6 +546,7 @@
 
 <!-- Floating Ask AI Bot & Slide-over Drawer -->
 <app-ask-drawer
+  [class.fab-hidden]="sidebarOpen()"
   [notes]="notes()"
   [activeNoteId]="activeNoteId()"
   (selectNoteId)="selectNoteById($event)"
