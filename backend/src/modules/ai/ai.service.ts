@@ -7,7 +7,7 @@ import { sequelize } from "../../db/sequelize";
 import { httpError } from "../../utils/http-error";
 import { estimateTokens } from "../indexing/chunker";
 import { embedTexts } from "../indexing/embedding.client";
-import { AskCitation, AskResponse } from "./ai.schema";
+import { AskCitation, AskResponse, SearchNotesResponse } from "./ai.schema";
 
 const RAW_CANDIDATE_LIMIT = 20;
 const MAX_CHUNKS_PER_NOTE = 2;
@@ -314,6 +314,37 @@ export async function retrieveCandidates(
   const keywordRows = await fetchKeywordCandidates(query, noteIds, vectorLiteral);
 
   return mergeWithRrf(vectorRows, keywordRows);
+}
+
+export async function searchNotes(
+  userId: string,
+  query: string,
+  noteId?: string,
+  limit = 5
+): Promise<SearchNotesResponse> {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    throw httpError("Query cannot be empty", 400);
+  }
+
+  const safeLimit = Math.min(Math.max(limit ?? 5, 1), MAX_CONTEXT_CHUNKS);
+  const candidates = await retrieveCandidates(userId, trimmed, noteId);
+  const selected = selectContextChunks(
+    candidates,
+    noteId ? safeLimit : MAX_CHUNKS_PER_NOTE
+  ).slice(0, safeLimit);
+
+  return {
+    results: selected.map((row, index) => ({
+      rank: index + 1,
+      noteId: row.note_id,
+      noteTitle: row.note_title?.trim() || "Untitled note",
+      chunkIndex: row.chunk_index,
+      pageNumber: row.page_number ?? null,
+      text: row.chunk_text,
+      similarity: Math.round(Number(row.similarity) * 10000) / 10000
+    }))
+  };
 }
 
 export async function askNotes(

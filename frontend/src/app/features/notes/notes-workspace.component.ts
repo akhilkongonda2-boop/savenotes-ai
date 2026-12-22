@@ -20,7 +20,7 @@ import { AskCitation } from '../../core/services/ai.service';
 import { NotesService } from '../../core/services/notes.service';
 import { NoteIndexingStatusEvent, RealtimeService } from '../../core/services/realtime.service';
 import { ToastService } from '../../core/services/toast.service';
-import { Subscription } from 'rxjs';
+import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
 import { buildHighlightHtml, findPassageRange } from '../../shared/utils/citation-highlight.util';
 import { extractErrorMessage } from '../../shared/utils/error.util';
 import { renderMarkdown } from '../../shared/utils/markdown.util';
@@ -71,6 +71,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
 
   private readonly realtime = inject(RealtimeService);
   private readonly subscriptions = new Subscription();
+  private readonly searchSubject = new Subject<string>();
   private readonly injector = inject(Injector);
 
   readonly highlightMirror = viewChild<ElementRef<HTMLElement>>('highlightMirror');
@@ -90,6 +91,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     hasMore: false
   });
   readonly loadingList = signal(true);
+  readonly loadingStarter = signal(false);
   readonly saving = signal(false);
   readonly deleting = signal(false);
   readonly bulkDeleting = signal(false);
@@ -123,7 +125,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   readonly tagInput = signal('');
 
   // UI state
-  readonly markdownMode = signal<MarkdownViewMode>('split');
+  readonly markdownMode = signal<MarkdownViewMode>('preview');
   readonly sidebarOpen = signal(false);
   readonly sidebarCollapsed = signal(false);
   readonly showDeleteModal = signal(false);
@@ -158,24 +160,12 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
 
   readonly showEditor = computed(() => this.isCreatingNew() || this.activeNote() !== null);
 
-  readonly filteredNotes = computed(() => {
-    const q = this.searchQuery().trim().toLowerCase();
-    const typeFilter = this.selectedTypeFilter();
+  readonly hasActiveFilter = computed(
+    () => this.searchQuery().trim().length > 0 || this.selectedTypeFilter() !== 'all'
+  );
 
-    return this.notes().filter((note) => {
-      if (typeFilter !== 'all' && note.contentType !== typeFilter) {
-        return false;
-      }
-      if (!q) {
-        return true;
-      }
-      return (
-        note.title.toLowerCase().includes(q) ||
-        note.content.toLowerCase().includes(q) ||
-        note.tags.some((t) => t.toLowerCase().includes(q))
-      );
-    });
-  });
+  // Server applies `q` and `contentType` across all pages; `notes()` is already filtered.
+  readonly filteredNotes = computed(() => this.notes());
 
   readonly hasUnsavedChanges = computed(() => {
     if (this.isCreatingNew()) {
@@ -281,6 +271,12 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     );
 
     this.subscriptions.add(
+      this.searchSubject.pipe(debounceTime(250), distinctUntilChanged()).subscribe(() => {
+        this.loadNotes(false, 1);
+      })
+    );
+
+    this.subscriptions.add(
       this.realtime.statusEvents$.subscribe((event) => this.applyIndexingStatus(event))
     );
     this.subscriptions.add(
@@ -338,10 +334,32 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     this.typeMenuOpen.set(false);
   }
 
+  onSearchChange(value: string): void {
+    this.searchQuery.set(value);
+    this.searchSubject.next(value.trim());
+  }
+
+  onTypeFilterChange(value: FilterType): void {
+    if (this.selectedTypeFilter() === value) {
+      return;
+    }
+    this.selectedTypeFilter.set(value);
+    this.loadNotes(false, 1);
+  }
+
+  private currentListFilters(): { q?: string; contentType?: ContentType } {
+    const q = this.searchQuery().trim();
+    const typeFilter = this.selectedTypeFilter();
+    return {
+      ...(q ? { q } : {}),
+      ...(typeFilter !== 'all' ? { contentType: typeFilter } : {})
+    };
+  }
+
   loadNotes(selectFirst = false, page = this.pagination().page): void {
     this.loadingList.set(true);
 
-    this.notesApi.list(page, this.pageSize()).subscribe({
+    this.notesApi.list(page, this.pageSize(), this.currentListFilters()).subscribe({
       next: ({ notes, pagination }) => {
         this.notes.set(notes);
         this.pagination.set(pagination);
@@ -387,6 +405,9 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     this.draftTags.set([...note.tags]);
     this.tagInput.set('');
     this.sidebarOpen.set(false);
+    if (note.contentType === 'markdown') {
+      this.markdownMode.set('preview');
+    }
 
     if (syncUrl && this.route.snapshot.paramMap.get('id') !== note.id) {
       void this.router.navigate(['/notes', note.id]);
@@ -483,6 +504,33 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     }
   }
 
+  loadStarterNotes(): void {
+    if (this.loadingStarter()) {
+      return;
+    }
+
+    this.loadingStarter.set(true);
+    this.notesApi.loadStarter().subscribe({
+      next: ({ notes, createdCount }) => {
+        this.loadingStarter.set(false);
+        if (createdCount === 0) {
+          this.toast.info('Starter notes are already in your workspace.');
+          this.loadNotes(true, 1);
+          return;
+        }
+        this.toast.success(`Loaded ${createdCount} starter notes — indexing for AI`);
+        this.loadNotes(false, 1);
+        if (notes[0]) {
+          this.selectNote(notes[0]);
+        }
+      },
+      error: (err) => {
+        this.loadingStarter.set(false);
+        this.toast.error(extractErrorMessage(err, 'Could not load starter notes.'));
+      }
+    });
+  }
+
   startNewNote(): void {
     this.isCreatingNew.set(true);
     this.activeNoteId.set(null);
@@ -492,6 +540,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     this.draftContentType.set('text');
     this.draftTags.set([]);
     this.tagInput.set('');
+    this.markdownMode.set('split');
     this.sidebarOpen.set(false);
     if (this.route.snapshot.paramMap.get('id')) {
       void this.router.navigate(['/notes'], { state: { createNew: true } });
@@ -842,7 +891,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   // Reloads the current page without the loading spinner, to pick up anything missed while offline.
   private refreshSilently(): void {
     const { page } = this.pagination();
-    this.notesApi.list(page, this.pageSize()).subscribe({
+    this.notesApi.list(page, this.pageSize(), this.currentListFilters()).subscribe({
       next: ({ notes, pagination }) => {
         this.notes.set(notes);
         this.pagination.set(pagination);

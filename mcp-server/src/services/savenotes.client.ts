@@ -38,6 +38,20 @@ export interface AskResponse {
   citations: AskCitation[];
 }
 
+export interface SearchResult {
+  rank: number;
+  noteId: string;
+  noteTitle: string;
+  chunkIndex: number;
+  pageNumber: number | null;
+  text: string;
+  similarity: number;
+}
+
+export interface SearchNotesResponse {
+  results: SearchResult[];
+}
+
 async function request<T>(path: string, authHeader?: string, init: RequestInit = {}): Promise<T> {
   const { apiBaseUrl, apiKey } = loadEnv();
   const resolvedAuth = authHeader || (apiKey ? `Bearer ${apiKey}` : "");
@@ -115,6 +129,17 @@ export const saveNotesClient = {
     return request<AskResponse>("/ai/ask", authHeader, {
       method: "POST",
       body: JSON.stringify({ query })
+    });
+  },
+
+  searchNotes(
+    query: string,
+    authHeader?: string,
+    options?: { noteId?: string; limit?: number }
+  ): Promise<SearchNotesResponse> {
+    return request<SearchNotesResponse>("/ai/search", authHeader, {
+      method: "POST",
+      body: JSON.stringify({ query, noteId: options?.noteId, limit: options?.limit })
     });
   }
 };

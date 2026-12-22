@@ -1,7 +1,7 @@
 import { RouteDefinition } from "../../utils/register-routes";
 import { authenticate } from "../auth/authenticate";
 import { ErrorResponseSchema } from "../auth/auth.schema";
-import { create, getOne, list, remove, removeBulk, update } from "./notes.controller";
+import { create, getOne, list, loadStarter, remove, removeBulk, update } from "./notes.controller";
 import {
   BulkDeleteNotesBodySchema,
   BulkDeleteNotesResponseSchema,
@@ -11,6 +11,7 @@ import {
   NoteParamsSchema,
   NoteResponseSchema,
   NotesListResponseSchema,
+  StarterNotesResponseSchema,
   UpdateNoteBodySchema
 } from "./notes.schema";
 
@@ -101,6 +102,19 @@ export const notesRoutes: Record<string, RouteDefinition> = {
       response: {
         200: BulkDeleteNotesResponseSchema,
         400: ErrorResponseSchema,
+        401: ErrorResponseSchema
+      }
+    }
+  },
+
+  loadStarterNotes: {
+    method: "POST",
+    url: "/notes/starter",
+    function: loadStarter,
+    middlewares: [authenticate],
+    schema: {
+      response: {
+        201: StarterNotesResponseSchema,
         401: ErrorResponseSchema
       }
     }

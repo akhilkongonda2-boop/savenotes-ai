@@ -8,6 +8,7 @@ import {
 } from "./notes.schema";
 import {
   createNote,
+  createStarterNotes,
   deleteNote,
   deleteNotesBulk,
   getNote,
@@ -22,8 +23,8 @@ export async function create(request: FastifyRequest, reply: FastifyReply) {
 }
 
 export async function list(request: FastifyRequest, reply: FastifyReply) {
-  const { page = 1, limit = 20 } = request.query as ListNotesQuery;
-  const result = await listNotes(request.user.userId, page, limit);
+  const { page = 1, limit = 20, q, contentType } = request.query as ListNotesQuery;
+  const result = await listNotes(request.user.userId, page, limit, { q, contentType });
 
   return reply.send(result);
 }
@@ -54,4 +55,10 @@ export async function removeBulk(request: FastifyRequest, reply: FastifyReply) {
   const deletedCount = await deleteNotesBulk(request.user.userId, ids);
 
   return reply.send({ success: true, deletedCount });
+}
+
+export async function loadStarter(request: FastifyRequest, reply: FastifyReply) {
+  const result = await createStarterNotes(request.user.userId);
+
+  return reply.code(201).send(result);
 }

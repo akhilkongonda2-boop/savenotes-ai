@@ -52,7 +52,9 @@ export const NoteSchema = Type.Object({
 
 export const ListNotesQuerySchema = Type.Object({
   page: Type.Optional(Type.Integer({ minimum: 1, default: 1 })),
-  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, default: 20 }))
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, default: 20 })),
+  q: Type.Optional(Type.String({ maxLength: 200 })),
+  contentType: Type.Optional(ContentTypeSchema)
 });
 
 export const PaginationMetaSchema = Type.Object({
@@ -77,6 +79,11 @@ export const BulkDeleteNotesBodySchema = Type.Object({
 export const BulkDeleteNotesResponseSchema = Type.Object({
   success: Type.Boolean(),
   deletedCount: Type.Integer()
+});
+
+export const StarterNotesResponseSchema = Type.Object({
+  notes: Type.Array(NoteSchema),
+  createdCount: Type.Integer()
 });
 
 export type CreateNoteBody = Static<typeof CreateNoteBodySchema>;

@@ -45,8 +45,8 @@
           type="search"
           class="sidebar-filter-input"
           [ngModel]="searchQuery()"
-          (ngModelChange)="searchQuery.set($event)"
-          placeholder="Filter notes..."
+          (ngModelChange)="onSearchChange($event)"
+          placeholder="Search by title..."
         />
 
         <div class="type-filters">
@@ -61,7 +61,7 @@
               type="button"
               class="filter-pill"
               [class.active]="selectedTypeFilter() === item.value"
-              (click)="selectedTypeFilter.set($any(item.value))"
+              (click)="onTypeFilterChange($any(item.value))"
             >
               {{ item.label }}
             </button>
@@ -95,7 +95,7 @@
           <div class="list-placeholder">Loading your notes...</div>
         } @else if (filteredNotes().length === 0) {
           <div class="list-placeholder">
-            @if (notes().length === 0) {
+            @if (!hasActiveFilter()) {
               No notes yet. Click <strong>+ New Note</strong> to begin.
             } @else {
               No notes match your current filter.
@@ -233,6 +233,16 @@
             <button type="button" class="primary-btn" (click)="startNewNote()">
               + Create your first note
             </button>
+            @if (!loadingList() && !hasActiveFilter() && pagination().total === 0) {
+              <button
+                type="button"
+                class="ghost-btn"
+                [disabled]="loadingStarter()"
+                (click)="loadStarterNotes()"
+              >
+                {{ loadingStarter() ? 'Loading starter notes...' : '✦ Load starter notes' }}
+              </button>
+            }
             <button type="button" class="ghost-btn" (click)="showUploadModal.set(true)">
               ↑ Upload PDF / TXT
             </button>

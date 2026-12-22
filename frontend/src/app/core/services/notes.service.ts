@@ -4,6 +4,7 @@ import { Observable, map } from 'rxjs';
 import { API_BASE_URL } from '../config/api.config';
 import {
   BulkDeleteNotesResponse,
+  ContentType,
   CreateNoteRequest,
   DeleteNoteResponse,
   Note,
@@ -17,8 +18,19 @@ export class NotesService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${API_BASE_URL}/notes`;
 
-  list(page = 1, limit = 20): Observable<NotesListResponse> {
-    const params = new HttpParams().set('page', page).set('limit', limit);
+  list(
+    page = 1,
+    limit = 20,
+    filters?: { q?: string; contentType?: ContentType }
+  ): Observable<NotesListResponse> {
+    let params = new HttpParams().set('page', page).set('limit', limit);
+    const trimmed = filters?.q?.trim();
+    if (trimmed) {
+      params = params.set('q', trimmed);
+    }
+    if (filters?.contentType) {
+      params = params.set('contentType', filters.contentType);
+    }
     return this.http.get<NotesListResponse>(this.baseUrl, { params });
   }
 
@@ -46,5 +58,9 @@ export class NotesService {
     return this.http
       .post<BulkDeleteNotesResponse>(`${this.baseUrl}/bulk-delete`, { ids })
       .pipe(map((res) => res.deletedCount));
+  }
+
+  loadStarter(): Observable<{ notes: Note[]; createdCount: number }> {
+    return this.http.post<{ notes: Note[]; createdCount: number }>(`${this.baseUrl}/starter`, {});
   }
 }

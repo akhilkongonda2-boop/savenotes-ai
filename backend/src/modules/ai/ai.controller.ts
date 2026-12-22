@@ -1,6 +1,6 @@
 import { FastifyReply, FastifyRequest } from "fastify";
-import { AskBody, ChatParams, CreateChatBody, RenameChatBody } from "./ai.schema";
-import { askNotes } from "./ai.service";
+import { AskBody, ChatParams, CreateChatBody, RenameChatBody, SearchNotesBody } from "./ai.schema";
+import { askNotes, searchNotes } from "./ai.service";
 import {
   createChatSession,
   deleteChatSession,
@@ -13,6 +13,13 @@ import {
 export async function ask(request: FastifyRequest, reply: FastifyReply) {
   const { query, noteId } = request.body as AskBody;
   const result = await askNotes(request.user.userId, query, noteId);
+
+  return reply.send(result);
+}
+
+export async function search(request: FastifyRequest, reply: FastifyReply) {
+  const { query, noteId, limit } = request.body as SearchNotesBody;
+  const result = await searchNotes(request.user.userId, query, noteId, limit);
 
   return reply.send(result);
 }

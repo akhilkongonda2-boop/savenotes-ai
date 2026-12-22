@@ -8,7 +8,8 @@ import {
   listChats,
   postChatMessage,
   removeChat,
-  renameChat
+  renameChat,
+  search
 } from "./ai.controller";
 import {
   AskBodySchema,
@@ -20,6 +21,8 @@ import {
   GetChatResponseSchema,
   ListChatsResponseSchema,
   RenameChatBodySchema,
+  SearchNotesBodySchema,
+  SearchNotesResponseSchema,
   SendChatMessageResponseSchema
 } from "./ai.schema";
 
@@ -33,6 +36,20 @@ export const aiRoutes: Record<string, RouteDefinition> = {
       body: AskBodySchema,
       response: {
         200: AskResponseSchema,
+        400: ErrorResponseSchema,
+        401: ErrorResponseSchema
+      }
+    }
+  },
+  searchNotes: {
+    method: "POST",
+    url: "/ai/search",
+    function: search,
+    middlewares: [authenticate],
+    schema: {
+      body: SearchNotesBodySchema,
+      response: {
+        200: SearchNotesResponseSchema,
         400: ErrorResponseSchema,
         401: ErrorResponseSchema
       }

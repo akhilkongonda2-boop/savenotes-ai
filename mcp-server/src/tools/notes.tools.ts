@@ -98,6 +98,25 @@ export function registerNotesTools(server: McpServer): void {
   );
 
   server.tool(
+    "search_notes",
+    "Search indexed note chunks by meaning and keywords. Returns ranked passages with note and page references; use get_note for the full note.",
+    {
+      query: z.string().min(1).max(2000).describe("Search query"),
+      noteId: z.string().uuid().optional().describe("Restrict search to one note UUID"),
+      limit: z.number().int().min(1).max(8).default(5).describe("Maximum passages to return")
+    },
+    async ({ query, noteId, limit }, extra) => {
+      const data = await saveNotesClient.searchNotes(query, getAuthHeader(extra), {
+        noteId,
+        limit
+      });
+      return {
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }]
+      };
+    }
+  );
+
+  server.tool(
     "ask_notes",
     "Ask a question answered strictly from the user's indexed notes with citations.",
     {

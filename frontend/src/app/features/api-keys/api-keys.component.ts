@@ -1,6 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { MCP_URL } from '../../core/config/api.config';
 import { ApiKeyItem, ApiKeysService } from '../../core/services/api-keys.service';
 import { AuthService } from '../../core/services/auth.service';
@@ -20,7 +19,7 @@ interface ExpiryOption {
 @Component({
   selector: 'app-api-keys',
   standalone: true,
-  imports: [FormsModule, RouterLink, AppRailComponent],
+  imports: [FormsModule, AppRailComponent],
   templateUrl: './api-keys.component.html',
   styleUrl: './api-keys.component.css'
 })
@@ -43,6 +42,7 @@ export class ApiKeysComponent implements OnInit {
 
   readonly newlyCreatedKey = signal<string | null>(null);
   readonly newlyCreatedKeyName = signal<string>('');
+  readonly selectedClientTab = signal<'cursor' | 'codex'>('cursor');
   readonly copiedKey = signal(false);
   readonly copiedSnippet = signal(false);
 
@@ -76,6 +76,15 @@ export class ApiKeysComponent implements OnInit {
       2
     );
   });
+
+  readonly codexConfigSnippet = computed(() => {
+    const key = this.newlyCreatedKey() ?? 'sn_your_api_key_here';
+    return `[mcp_servers.savenotes]\nurl = "${MCP_URL}"\nhttp_headers = { Authorization = "Bearer ${key}" }`;
+  });
+
+  readonly activeSnippet = computed(() =>
+    this.selectedClientTab() === 'cursor' ? this.mcpConfigSnippet() : this.codexConfigSnippet()
+  );
 
   ngOnInit(): void {
     this.applyTheme(this.darkMode());
@@ -172,7 +181,13 @@ export class ApiKeysComponent implements OnInit {
         this.copiedSnippet.set(true);
         setTimeout(() => this.copiedSnippet.set(false), 2000);
       }
-      this.toast.success(kind === 'key' ? 'API key copied' : 'mcp.json snippet copied');
+      this.toast.success(
+        kind === 'key'
+          ? 'API key copied'
+          : this.selectedClientTab() === 'cursor'
+            ? 'Cursor mcp.json snippet copied'
+            : 'Codex config.toml snippet copied'
+      );
     } catch {
       this.toast.error('Unable to copy to clipboard');
     }

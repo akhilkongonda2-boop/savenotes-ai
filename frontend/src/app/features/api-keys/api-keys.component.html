@@ -91,19 +91,53 @@
           </button>
         </div>
 
+        <div class="client-tabs" role="tablist" aria-label="MCP client setup">
+          <button
+            type="button"
+            role="tab"
+            class="tab-btn"
+            [class.active]="selectedClientTab() === 'cursor'"
+            [attr.aria-selected]="selectedClientTab() === 'cursor'"
+            (click)="selectedClientTab.set('cursor'); copiedSnippet.set(false)"
+          >
+            Cursor
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="tab-btn"
+            [class.active]="selectedClientTab() === 'codex'"
+            [attr.aria-selected]="selectedClientTab() === 'codex'"
+            (click)="selectedClientTab.set('codex'); copiedSnippet.set(false)"
+          >
+            Codex
+          </button>
+        </div>
+
         <div class="snippet-block">
           <div class="snippet-header">
-            <span>Cursor <code>mcp.json</code> snippet</span>
+            @if (selectedClientTab() === 'cursor') {
+              <span>Paste into <code>~/.cursor/mcp.json</code> and save</span>
+            } @else {
+              <span>Paste into <code>~/.codex/config.toml</code> and save</span>
+            }
             <button
               type="button"
               class="ghost-btn small-btn"
-              (click)="copyText(mcpConfigSnippet(), 'snippet')"
+              (click)="copyText(activeSnippet(), 'snippet')"
             >
               {{ copiedSnippet() ? 'Copied' : 'Copy snippet' }}
             </button>
           </div>
-          <pre class="snippet-code"><code>{{ mcpConfigSnippet() }}</code></pre>
+          <pre class="snippet-code"><code>{{ activeSnippet() }}</code></pre>
         </div>
+
+        @if (selectedClientTab() === 'codex') {
+          <p class="snippet-hint">
+            Paste and save, then restart Codex. Keep this file private — it contains your key, so
+            don't commit it to GitHub.
+          </p>
+        }
       </section>
     }
 
