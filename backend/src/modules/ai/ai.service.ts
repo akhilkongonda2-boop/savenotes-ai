@@ -7,7 +7,7 @@ import { sequelize } from "../../db/sequelize";
 import { httpError } from "../../utils/http-error";
 import { estimateTokens } from "../indexing/chunker";
 import { embedTexts } from "../indexing/embedding.client";
-import { AskCitation, AskResponse, SearchNotesResponse } from "./ai.schema";
+import { AnswerStatus, AskCitation, AskResponse, ExpandMode, SearchNotesResponse } from "./ai.schema";
 
 const RAW_CANDIDATE_LIMIT = 20;
 const MAX_CHUNKS_PER_NOTE = 2;
@@ -148,7 +148,8 @@ async function rewriteFollowUpQuery(
 async function requestChatCompletion(
   systemPrompt: string,
   userPrompt: string,
-  history: ChatHistoryTurn[] = []
+  history: ChatHistoryTurn[] = [],
+  jsonMode = false
 ): Promise<string> {
   const client = getGroqClient();
 
@@ -156,11 +157,12 @@ async function requestChatCompletion(
   try {
     completion = await client.chat.completions.create({
       model: env.AI_CHAT_MODEL,
-      temperature: 0.2,
+      temperature: 0.1,
       max_completion_tokens: CHAT_MAX_COMPLETION_TOKENS,
       reasoning_effort: "low",
       // Not in the SDK's typings yet; keeps reasoning text out of the response.
       include_reasoning: false,
+      ...(jsonMode ? { response_format: { type: "json_object" as const } } : {}),
       messages: [
         { role: "system", content: systemPrompt },
         ...history.map((turn) => ({ role: turn.role, content: turn.content })),
@@ -420,6 +422,44 @@ export async function searchNotes(
   };
 }
 
+function parseStructuredAnswer(raw: string): {
+  status: AnswerStatus;
+  answer: string;
+  missing: string | null;
+} {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "");
+
+  try {
+    const parsed = JSON.parse(cleaned) as {
+      status?: unknown;
+      answer?: unknown;
+      missing?: unknown;
+    };
+    const status: AnswerStatus =
+      parsed.status === "answered" ||
+      parsed.status === "partial" ||
+      parsed.status === "not_found"
+        ? parsed.status
+        : "answered";
+    const answer = typeof parsed.answer === "string" ? parsed.answer.trim() : "";
+    const missing =
+      typeof parsed.missing === "string" && parsed.missing.trim().length > 0
+        ? parsed.missing.trim()
+        : null;
+
+    if (answer) {
+      return { status, answer, missing: status === "partial" ? missing : null };
+    }
+  } catch {
+    logger.warn("Structured AI response was not valid JSON; falling back to plain text");
+  }
+
+  return { status: "answered", answer: raw.trim(), missing: null };
+}
+
 export async function askNotes(
   userId: string,
   query: string,
@@ -437,9 +477,11 @@ export async function askNotes(
 
   if (candidates.length === 0) {
     return {
+      status: "not_found",
       answer: noteId
         ? "I couldn't find anything relevant in this note for that question."
-        : "I couldn't find any relevant notes for that question.",
+        : "I couldn't find this in your notes.",
+      missing: null,
       citations: []
     };
   }
@@ -460,33 +502,79 @@ export async function askNotes(
   });
 
   const systemPrompt = [
-    "You are SaveNotes AI, a helpful assistant that answers questions using the user's note excerpts provided below.",
+    "You are SaveNotes AI. Answer questions STRICTLY using only the user's Note Excerpts provided below.",
     "",
-    "CITATION RULES:",
-    "1. Use only the provided context to answer.",
-    "2. Every factual claim derived from the context must have an inline citation.",
-    "3. Use the citation labels provided with each chunk.",
+    "STRICT GROUNDING RULES:",
+    "1. NEVER use outside/general knowledge. NEVER invent examples, tables, definitions, or facts that are not explicitly written in the Note Excerpts.",
+    "2. Every factual claim in `answer` MUST come from the Note Excerpts and end with its ASCII citation bracket like [1] or [1][2].",
+    "3. Never invent citation labels or use Unicode brackets such as 【1】.",
     "",
-    "Example:",
-    "Modularization divides a system into smaller, manageable modules [1].",
+    "CLASSIFICATION RULES — return a single JSON object with keys `status`, `answer`, `missing`:",
+    '- `status: "answered"`: The excerpts fully answer the user\'s question. Put the cited answer in `answer` and set `missing` to null.',
+    '- `status: "partial"`: The excerpts cover part of the question (e.g. a definition) but are missing something the user asked for (e.g. examples, steps, comparison). In `answer`, state ONLY what is in the excerpts with [n] citations — do NOT make up the missing part. In `missing`, write one short sentence saying what is missing (e.g. "Your notes don\'t include examples of layering.").',
+    '- `status: "not_found"`: The excerpts do not answer the question at all. Set `answer` to "I couldn\'t find this in your notes." and `missing` to null.',
     "",
-    "4. If multiple sources support a claim, use [1][2].",
-    "5. Never invent citation labels.",
-    "6. If the context doesn't contain the answer, clearly state that the information is unavailable.",
-    "7. Cite only sources that support the claim. If a claim has no supporting source, do not attach an unrelated citation.",
-    "8. Write each source as its own bracket, e.g. [1], [3], [7]. Use only the exact labels provided.",
-    "9. Every citation must use ASCII square brackets: [1], [2], [3]. Never use Unicode brackets such as 【1】 or 〔1〕. Check every citation's format before answering, and correct any invalid one.",
-    "",
-    "Never use other citation styles such as 【…】, (source: …) or footnotes. Keep the answer concise and clear."
+    "Return ONLY valid JSON. Keep `answer` concise and clear."
   ].join("\n");
 
-  // Repeat the citation rule next to the excerpts; models follow nearby instructions more reliably.
-  const userPrompt = `Question:\n${trimmed}\n\nNote Excerpts:\n${contextBlocks.join("\n\n---\n\n")}\n\nReminder: end every sentence or bullet that uses an excerpt with its [n] marker(s).`;
+  const userPrompt = `Question:\n${trimmed}\n\nNote Excerpts:\n${contextBlocks.join("\n\n---\n\n")}\n\nReturn JSON with keys: status, answer, missing. Remember: never invent examples or facts not in the excerpts.`;
 
-  const result = buildSourcesFromCitations(
-    await requestChatCompletion(systemPrompt, userPrompt, recentHistory),
-    labelMap
+  const rawCompletion = await requestChatCompletion(
+    systemPrompt,
+    userPrompt,
+    recentHistory,
+    true
   );
+  const parsed = parseStructuredAnswer(rawCompletion);
 
-  return result;
+  if (parsed.status === "not_found") {
+    return {
+      status: "not_found",
+      answer: parsed.answer || "I couldn't find this in your notes.",
+      missing: null,
+      citations: []
+    };
+  }
+
+  const cited = buildSourcesFromCitations(parsed.answer, labelMap);
+
+  return {
+    status: parsed.status,
+    answer: cited.answer,
+    missing: parsed.missing,
+    citations: cited.citations
+  };
+}
+
+const EXPAND_MODE_INSTRUCTIONS: Record<ExpandMode, string> = {
+  simple:
+    "Explain the concept in very simple, beginner-friendly plain English using an everyday analogy if helpful.",
+  examples:
+    "Provide 1–2 concrete, practical real-world examples (e.g. a small table or clear walkthrough) that illustrate the concept.",
+  detail:
+    "Explain the concept in deeper technical detail, including how it works in practice and key trade-offs."
+};
+
+export async function expandWithGeneralKnowledge(
+  question: string,
+  notesAnswer: string,
+  mode: ExpandMode
+): Promise<string> {
+  const systemPrompt = [
+    "You are SaveNotes AI providing an optional general-knowledge explanation requested by the user.",
+    EXPAND_MODE_INSTRUCTIONS[mode],
+    "RULES:",
+    "1. Be concise, clear, and directly build on the topic from the user's notes.",
+    "2. Do NOT include any citation brackets like [1], [2], or source references — this is general knowledge, not extracted from their notes."
+  ].join("\n");
+
+  const userPrompt = `User's question:\n${question}\n\nWhat their notes said:\n${notesAnswer}`;
+
+  const raw = await requestChatCompletion(systemPrompt, userPrompt, [], false);
+
+  // Enforce server-side: general-knowledge answers never contain [n] citation markers.
+  return raw
+    .replace(/[【〔［]\s*\d+(?:\s*,\s*\d+)*\s*[】〕］]/g, "")
+    .replace(/\[\d+(?:\s*,\s*\d+)*\]/g, "")
+    .trim();
 }

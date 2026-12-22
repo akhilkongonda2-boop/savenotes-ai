@@ -1,5 +1,5 @@
 import { DataTypes, Model } from "sequelize";
-import type { AskCitation } from "../../modules/ai/ai.schema";
+import type { AnswerStatus, AskCitation, ChatSourceType } from "../../modules/ai/ai.schema";
 import { sequelize } from "../sequelize";
 
 export type ChatRole = "user" | "assistant";
@@ -10,6 +10,9 @@ export class ChatMessage extends Model {
   declare role: ChatRole;
   declare content: string;
   declare citations: AskCitation[];
+  declare status: AnswerStatus | null;
+  declare missing: string | null;
+  declare sourceType: ChatSourceType;
   declare createdAt: Date;
   declare updatedAt: Date;
 }
@@ -37,6 +40,19 @@ ChatMessage.init(
       type: DataTypes.JSONB,
       allowNull: false,
       defaultValue: []
+    },
+    status: {
+      type: DataTypes.STRING(20),
+      allowNull: true
+    },
+    missing: {
+      type: DataTypes.TEXT,
+      allowNull: true
+    },
+    sourceType: {
+      type: DataTypes.STRING(20),
+      allowNull: false,
+      defaultValue: "notes"
     }
   },
   {

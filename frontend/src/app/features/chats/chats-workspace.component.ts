@@ -1,9 +1,26 @@
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  OnDestroy,
+  OnInit,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+  viewChild
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
-import { AiService, AskCitation, ChatMessage, ChatSession } from '../../core/services/ai.service';
+import {
+  AiService,
+  AskCitation,
+  ChatMessage,
+  ChatSession,
+  ExpandMode
+} from '../../core/services/ai.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
 import { AppRailComponent } from '../../shared/components/app-rail/app-rail.component';
@@ -14,13 +31,6 @@ const THEME_KEY = 'savenotes_theme';
 
 interface RenderedChatMessage extends ChatMessage {
   html?: SafeHtml;
-}
-
-interface MatchedNoteCard {
-  noteId: string;
-  title: string;
-  similarity: number;
-  snippet: string;
 }
 
 @Component({
@@ -37,6 +47,8 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
   private readonly sanitizer = inject(DomSanitizer);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
+  private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
   private readonly subscriptions = new Subscription();
 
   readonly user = this.auth.user;
@@ -51,6 +63,7 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
   readonly messages = signal<RenderedChatMessage[]>([]);
   readonly loadingMessages = signal(false);
   readonly sending = signal(false);
+  readonly expandingMessageId = signal<string | null>(null);
   readonly query = signal('');
   readonly activeCitation = signal<AskCitation | null>(null);
 
@@ -64,6 +77,20 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
     'What did I write about architecture?',
     'List action items from my notes'
   ];
+
+  readonly expandOptions: { mode: ExpandMode; label: string }[] = [
+    { mode: 'simple', label: 'Explain simply' },
+    { mode: 'examples', label: 'Give examples' },
+    { mode: 'detail', label: 'Explain in detail' }
+  ];
+
+  // The latest notes answer, if it found something. Expansions below it don't change the target.
+  readonly expandTarget = computed(() => {
+    const latest = this.messages()
+      .filter((m) => m.sourceType !== 'general')
+      .at(-1);
+    return latest && this.isGrounded(latest) ? latest : null;
+  });
 
   readonly activeChat = computed(() => {
     const id = this.activeChatId();
@@ -81,7 +108,8 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.initTheme();
     const initialId = this.route.snapshot.paramMap.get('id');
-    this.loadChats(initialId);
+    const startFresh = Boolean(history.state?.['newChat']);
+    this.loadChats(initialId, !startFresh);
 
     this.subscriptions.add(
       this.route.paramMap.subscribe((params) => {
@@ -101,7 +129,7 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
     this.subscriptions.unsubscribe();
   }
 
-  loadChats(initialId: string | null): void {
+  loadChats(initialId: string | null, autoOpenFirst = true): void {
     this.loadingList.set(true);
     this.ai.listChats().subscribe({
       next: (list) => {
@@ -109,7 +137,7 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
         this.loadingList.set(false);
         if (initialId) {
           this.openChat(initialId, false);
-        } else if (list.length > 0) {
+        } else if (autoOpenFirst && list.length > 0) {
           this.openChat(list[0].id, true);
         }
       },
@@ -137,6 +165,7 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
         this.upsertChat(chat);
         this.messages.set(messages.map((m) => this.decorateMessage(m)));
         this.loadingMessages.set(false);
+        this.scrollToBottom();
       },
       error: (err) => {
         this.loadingMessages.set(false);
@@ -157,7 +186,7 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
       this.sidebarCollapsed.set(true);
     }
     if (this.route.snapshot.paramMap.get('id')) {
-      void this.router.navigate(['/chats']);
+      void this.router.navigate(['/chats'], { state: { newChat: true } });
     }
   }
 
@@ -215,6 +244,7 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
       createdAt: new Date().toISOString()
     };
     this.messages.update((list) => [...list, optimisticUser]);
+    this.scrollToBottom();
 
     this.ai.sendMessage(sessionId, text).subscribe({
       next: ({ chat, userMessage, assistantMessage }) => {
@@ -225,6 +255,7 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
           this.decorateMessage(assistantMessage)
         ]);
         this.sending.set(false);
+        this.scrollToLast('.msg-user');
       },
       error: (err) => {
         this.messages.update((list) => list.filter((m) => m.id !== optimisticId));
@@ -323,6 +354,32 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
     this.activeCitation.set(cite);
   }
 
+  expandMessage(msg: RenderedChatMessage, mode: ExpandMode): void {
+    const sessionId = this.activeChatId();
+    if (!sessionId || this.expandingMessageId() || this.sending()) {
+      return;
+    }
+
+    this.expandingMessageId.set(msg.id);
+    this.scrollToBottom();
+    this.ai.expandMessage(sessionId, msg.id, mode).subscribe({
+      next: (res) => {
+        this.expandingMessageId.set(null);
+        this.upsertChat(res.chat);
+        // The user may have opened another chat while this was loading.
+        if (this.activeChatId() !== sessionId) {
+          return;
+        }
+        this.messages.update((list) => [...list, this.decorateMessage(res.assistantMessage)]);
+        this.scrollToLast('.msg-assistant');
+      },
+      error: (err) => {
+        this.expandingMessageId.set(null);
+        this.toast.error(extractErrorMessage(err, 'Could not generate explanation.'));
+      }
+    });
+  }
+
   openNote(noteId: string): void {
     void this.router.navigate(['/notes', noteId]);
   }
@@ -331,20 +388,41 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
     void this.router.navigate(['/notes', cite.noteId], { state: { citation: cite } });
   }
 
-  noteCards(msg: RenderedChatMessage): MatchedNoteCard[] {
-    const map = new Map<string, MatchedNoteCard>();
-    for (const cite of msg.citations) {
-      if (!map.has(cite.noteId)) {
-        const clean = cite.text.replace(/\s+/g, ' ').trim();
-        map.set(cite.noteId, {
-          noteId: cite.noteId,
-          title: cite.noteTitle,
-          similarity: cite.similarity,
-          snippet: clean.length > 110 ? `${clean.slice(0, 110)}…` : clean
-        });
-      }
-    }
-    return [...map.values()];
+  // Requires a citation, so older "not found" messages saved without a status are excluded too.
+  isGrounded(msg: RenderedChatMessage): boolean {
+    return (
+      msg.role === 'assistant' &&
+      msg.sourceType !== 'general' &&
+      msg.status !== 'not_found' &&
+      msg.citations.length > 0
+    );
+  }
+
+  private scrollToBottom(): void {
+    afterNextRender(
+      () => {
+        const el = this.scroller()?.nativeElement;
+        if (el) {
+          el.scrollTop = el.scrollHeight;
+        }
+      },
+      { injector: this.injector }
+    );
+  }
+
+  // Puts the start of the newest matching message at the top, so long answers read from the beginning.
+  private scrollToLast(selector: string): void {
+    afterNextRender(
+      () => {
+        const rows = this.scroller()?.nativeElement.querySelectorAll(selector);
+        rows?.[rows.length - 1]?.scrollIntoView({ block: 'start' });
+      },
+      { injector: this.injector }
+    );
+  }
+
+  formatMessageTime(iso: string): string {
+    return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   }
 
   relativeTime(iso: string): string {

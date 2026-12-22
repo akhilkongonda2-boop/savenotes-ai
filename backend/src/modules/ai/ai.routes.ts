@@ -6,6 +6,7 @@ import {
   createChat,
   getChat,
   listChats,
+  postChatExpand,
   postChatMessage,
   removeChat,
   renameChat,
@@ -18,6 +19,8 @@ import {
   ChatResponseSchema,
   CreateChatBodySchema,
   DeleteChatResponseSchema,
+  ExpandChatBodySchema,
+  ExpandChatResponseSchema,
   GetChatResponseSchema,
   ListChatsResponseSchema,
   RenameChatBodySchema,
@@ -135,6 +138,22 @@ export const aiRoutes: Record<string, RouteDefinition> = {
       body: AskBodySchema,
       response: {
         200: SendChatMessageResponseSchema,
+        400: ErrorResponseSchema,
+        401: ErrorResponseSchema,
+        404: ErrorResponseSchema
+      }
+    }
+  },
+  postChatExpand: {
+    method: "POST",
+    url: "/ai/chats/:id/expand",
+    function: postChatExpand,
+    middlewares: [authenticate],
+    schema: {
+      params: ChatParamsSchema,
+      body: ExpandChatBodySchema,
+      response: {
+        200: ExpandChatResponseSchema,
         400: ErrorResponseSchema,
         401: ErrorResponseSchema,
         404: ErrorResponseSchema

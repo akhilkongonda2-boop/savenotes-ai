@@ -96,6 +96,11 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   readonly deleting = signal(false);
   readonly bulkDeleting = signal(false);
 
+  // Inline sidebar rename state
+  readonly renamingNoteId = signal<string | null>(null);
+  readonly renamingTitle = signal('');
+  readonly savingRename = signal(false);
+
   // Bulk selection state
   readonly selectionMode = signal(false);
   readonly selectedIds = signal<Set<string>>(new Set());
@@ -664,6 +669,55 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     this.selectedIds.set(new Set());
     this.selectionMode.set(false);
     this.showBulkDeleteModal.set(false);
+  }
+
+  startRenameNote(note: Note, event?: Event): void {
+    event?.stopPropagation();
+    this.renamingNoteId.set(note.id);
+    this.renamingTitle.set(note.title);
+  }
+
+  cancelRenameNote(): void {
+    this.renamingNoteId.set(null);
+    this.renamingTitle.set('');
+  }
+
+  onRenameNoteKeyDown(event: KeyboardEvent, note: Note): void {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      this.saveRenameNote(note);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      this.cancelRenameNote();
+    }
+  }
+
+  saveRenameNote(note: Note): void {
+    const nextTitle = this.renamingTitle().trim();
+    if (!nextTitle || nextTitle === note.title || this.savingRename()) {
+      this.cancelRenameNote();
+      return;
+    }
+
+    this.savingRename.set(true);
+    this.notesApi.update(note.id, { title: nextTitle }).subscribe({
+      next: (updated) => {
+        this.notes.update((list) => list.map((n) => (n.id === updated.id ? updated : n)));
+        if (this.openedNote()?.id === updated.id) {
+          this.openedNote.set(updated);
+        }
+        if (this.activeNoteId() === updated.id) {
+          this.draftTitle.set(updated.title);
+        }
+        this.savingRename.set(false);
+        this.cancelRenameNote();
+        this.toast.success('Note renamed');
+      },
+      error: (err) => {
+        this.savingRename.set(false);
+        this.toast.error(extractErrorMessage(err, 'Could not rename note.'));
+      }
+    });
   }
 
   onNoteCardClick(note: Note): void {

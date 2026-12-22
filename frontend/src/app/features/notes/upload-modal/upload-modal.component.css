@@ -327,7 +327,7 @@
 .progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent) 0%, #7c3aed 100%);
+  background: linear-gradient(90deg, #0f766e 0%, #14b8a6 100%);
   transition: width 0.16s ease;
 }
 

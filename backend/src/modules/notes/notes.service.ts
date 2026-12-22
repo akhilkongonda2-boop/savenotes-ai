@@ -91,10 +91,9 @@ export async function updateNote(userId: string, noteId: string, data: UpdateNot
   const note = await findOwnedNote(userId, noteId);
 
   // Only a real change to what gets chunked makes the embeddings stale.
-  // Sending the same content again, or changing only tags, does not re-index.
+  // Title-only or tag-only updates do not re-index (and preserve PDF page numbers).
   const needsReindex =
     (data.content !== undefined && data.content !== note.content) ||
-    (data.title !== undefined && data.title !== note.title) ||
     (data.contentType !== undefined && data.contentType !== note.contentType);
 
   await sequelize.transaction(async (transaction) => {

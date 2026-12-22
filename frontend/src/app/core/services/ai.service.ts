@@ -14,8 +14,14 @@ export interface AskCitation {
   similarity: number;
 }
 
+export type AnswerStatus = 'answered' | 'partial' | 'not_found';
+export type ChatSourceType = 'notes' | 'general';
+export type ExpandMode = 'simple' | 'examples' | 'detail';
+
 export interface AskResponse {
+  status: AnswerStatus;
   answer: string;
+  missing: string | null;
   citations: AskCitation[];
 }
 
@@ -34,7 +40,15 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   citations: AskCitation[];
+  status?: AnswerStatus | null;
+  missing?: string | null;
+  sourceType?: ChatSourceType;
   createdAt: string;
+}
+
+export interface ExpandChatResponse {
+  chat: ChatSession;
+  assistantMessage: ChatMessage;
 }
 
 export interface GetChatResponse {
@@ -93,6 +107,17 @@ export class AiService {
     return this.http.post<SendChatMessageResponse>(`${this.baseUrl}/chats/${sessionId}/messages`, {
       query,
       ...(noteId ? { noteId } : {})
+    });
+  }
+
+  expandMessage(
+    sessionId: string,
+    messageId: string,
+    mode: ExpandMode
+  ): Observable<ExpandChatResponse> {
+    return this.http.post<ExpandChatResponse>(`${this.baseUrl}/chats/${sessionId}/expand`, {
+      messageId,
+      mode
     });
   }
 }

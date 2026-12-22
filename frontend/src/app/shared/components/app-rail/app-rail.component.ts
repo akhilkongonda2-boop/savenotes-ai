@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, HostListener, input, output, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 
 @Component({
@@ -44,34 +44,67 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
       <div class="rail-bottom">
         <button
           type="button"
-          class="rail-action"
+          class="rail-item"
           (click)="toggleTheme.emit()"
           [title]="darkMode() ? 'Switch to light mode' : 'Switch to dark mode'"
         >
-          {{ darkMode() ? '☀' : '☾' }}
+          <span class="rail-icon" aria-hidden="true">{{ darkMode() ? '☀' : '☾' }}</span>
+          <span class="rail-label">{{ darkMode() ? 'Light' : 'Dark' }}</span>
         </button>
 
-        @if (userEmail()) {
-          <span class="rail-avatar" [title]="userEmail()!">
-            {{ userEmail()!.charAt(0).toUpperCase() }}
-          </span>
-        }
+        <div class="account-wrap" (click)="$event.stopPropagation()">
+          <button
+            type="button"
+            class="rail-profile-btn"
+            [class.open]="menuOpen()"
+            (click)="toggleMenu()"
+            [attr.aria-expanded]="menuOpen()"
+            aria-haspopup="menu"
+            title="Account & Log out"
+          >
+            <span class="rail-avatar">
+              {{ userEmail() ? userEmail()!.charAt(0).toUpperCase() : 'U' }}
+            </span>
+            <span class="rail-label">Account</span>
+          </button>
 
-        <button
-          type="button"
-          class="rail-action"
-          (click)="logout.emit()"
-          title="Log out"
-          aria-label="Log out"
-        >
-          ⎋
-        </button>
+          @if (menuOpen()) {
+            <div class="account-menu" role="menu">
+              @if (userEmail()) {
+                <div class="account-header">
+                  <span class="account-caption">Signed in as</span>
+                  <span class="account-email">{{ userEmail() }}</span>
+                </div>
+              }
+
+              <button
+                type="button"
+                class="account-menu-item"
+                role="menuitem"
+                (click)="onToggleTheme()"
+              >
+                <span>{{ darkMode() ? '☀' : '☾' }}</span>
+                <span>{{ darkMode() ? 'Switch to light mode' : 'Switch to dark mode' }}</span>
+              </button>
+
+              <button
+                type="button"
+                class="account-menu-item danger"
+                role="menuitem"
+                (click)="onLogout()"
+              >
+                <span>⎋</span>
+                <span>Log out</span>
+              </button>
+            </div>
+          }
+        </div>
       </div>
     </nav>
   `,
   styles: `
     .app-rail {
-      width: 64px;
+      width: 68px;
       height: 100%;
       background: var(--bg-surface);
       border-right: 1px solid var(--border);
@@ -81,6 +114,8 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
       justify-content: space-between;
       padding: 12px 6px;
       flex-shrink: 0;
+      position: relative;
+      z-index: 650;
     }
 
     .rail-top,
@@ -88,7 +123,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       width: 100%;
     }
 
@@ -106,10 +141,13 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
       margin-bottom: 8px;
     }
 
-    .rail-item {
-      width: 50px;
-      padding: 8px 4px;
+    .rail-item,
+    .rail-profile-btn {
+      width: 54px;
+      padding: 7px 4px;
       border-radius: 10px;
+      border: none;
+      background: transparent;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -118,10 +156,13 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
       color: var(--text-secondary);
       font-size: 0.68rem;
       font-weight: 600;
+      cursor: pointer;
       transition: background 0.15s ease, color 0.15s ease;
     }
 
-    .rail-item:hover {
+    .rail-item:hover,
+    .rail-profile-btn:hover,
+    .rail-profile-btn.open {
       background: var(--bg-subtle);
       color: var(--text-primary);
     }
@@ -136,36 +177,88 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
       line-height: 1;
     }
 
-    .rail-action {
-      width: 36px;
-      height: 36px;
-      border-radius: 8px;
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--text-secondary);
-      cursor: pointer;
-      display: grid;
-      place-items: center;
-      font-size: 0.95rem;
-    }
-
-    .rail-action:hover {
-      background: var(--bg-subtle);
-      color: var(--text-primary);
+    .account-wrap {
+      position: relative;
     }
 
     .rail-avatar {
-      width: 30px;
-      height: 30px;
+      width: 28px;
+      height: 28px;
       border-radius: 999px;
-      background: var(--bg-subtle);
-      border: 1px solid var(--border);
-      color: var(--text-primary);
+      background: var(--accent-soft);
+      border: 1.5px solid var(--accent);
+      color: var(--accent-text);
       display: grid;
       place-items: center;
       font-size: 0.78rem;
       font-weight: 700;
-      cursor: default;
+    }
+
+    .account-menu {
+      position: absolute;
+      left: calc(100% + 10px);
+      bottom: 0;
+      width: 230px;
+      padding: 6px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      z-index: 800;
+    }
+
+    .account-header {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .account-caption {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+    }
+
+    .account-email {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .account-menu-item {
+      width: 100%;
+      padding: 8px 10px;
+      border: none;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 0.84rem;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .account-menu-item:hover {
+      background: var(--bg-subtle);
+    }
+
+    .account-menu-item.danger {
+      color: var(--danger);
+    }
+
+    .account-menu-item.danger:hover {
+      background: var(--danger-soft);
     }
 
     @media (max-width: 820px) {
@@ -187,15 +280,21 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
         gap: 6px;
       }
 
-      .rail-brand,
-      .rail-avatar {
+      .rail-brand {
         display: none;
       }
 
-      .rail-item {
+      .rail-item,
+      .rail-profile-btn {
         width: auto;
-        min-width: 56px;
-        padding: 6px 10px;
+        min-width: 54px;
+        padding: 5px 8px;
+      }
+
+      .account-menu {
+        left: auto;
+        right: 0;
+        bottom: calc(100% + 10px);
       }
     }
   `
@@ -205,4 +304,34 @@ export class AppRailComponent {
   readonly userEmail = input<string | null>(null);
   readonly toggleTheme = output<void>();
   readonly logout = output<void>();
+
+  readonly menuOpen = signal(false);
+
+  toggleMenu(): void {
+    this.menuOpen.update((v) => !v);
+  }
+
+  onToggleTheme(): void {
+    this.toggleTheme.emit();
+    this.menuOpen.set(false);
+  }
+
+  onLogout(): void {
+    this.menuOpen.set(false);
+    this.logout.emit();
+  }
+
+  @HostListener('document:click')
+  onDocumentClick(): void {
+    if (this.menuOpen()) {
+      this.menuOpen.set(false);
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.menuOpen()) {
+      this.menuOpen.set(false);
+    }
+  }
 }

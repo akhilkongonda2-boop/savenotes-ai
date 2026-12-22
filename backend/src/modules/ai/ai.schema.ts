@@ -16,8 +16,16 @@ export const AskCitationSchema = Type.Object({
   similarity: Type.Number()
 });
 
+export const AnswerStatusSchema = Type.Union([
+  Type.Literal("answered"),
+  Type.Literal("partial"),
+  Type.Literal("not_found")
+]);
+
 export const AskResponseSchema = Type.Object({
+  status: AnswerStatusSchema,
   answer: Type.String(),
+  missing: Type.Union([Type.String(), Type.Null()]),
   citations: Type.Array(AskCitationSchema)
 });
 
@@ -51,12 +59,20 @@ export const ChatSessionSchema = Type.Object({
   updatedAt: Type.String({ format: "date-time" })
 });
 
+export const ChatSourceTypeSchema = Type.Union([
+  Type.Literal("notes"),
+  Type.Literal("general")
+]);
+
 export const ChatMessageSchema = Type.Object({
   id: Type.String({ format: "uuid" }),
   sessionId: Type.String({ format: "uuid" }),
   role: Type.Union([Type.Literal("user"), Type.Literal("assistant")]),
   content: Type.String(),
   citations: Type.Array(AskCitationSchema),
+  status: Type.Union([AnswerStatusSchema, Type.Null()]),
+  missing: Type.Union([Type.String(), Type.Null()]),
+  sourceType: ChatSourceTypeSchema,
   createdAt: Type.String({ format: "date-time" })
 });
 
@@ -96,6 +112,26 @@ export const DeleteChatResponseSchema = Type.Object({
   success: Type.Boolean()
 });
 
+export const ExpandModeSchema = Type.Union([
+  Type.Literal("simple"),
+  Type.Literal("examples"),
+  Type.Literal("detail")
+]);
+
+export const ExpandChatBodySchema = Type.Object({
+  messageId: Type.String({ format: "uuid" }),
+  mode: ExpandModeSchema
+});
+
+export const ExpandChatResponseSchema = Type.Object({
+  chat: ChatSessionSchema,
+  assistantMessage: ChatMessageSchema
+});
+
+export type AnswerStatus = Static<typeof AnswerStatusSchema>;
+export type ChatSourceType = Static<typeof ChatSourceTypeSchema>;
+export type ExpandMode = Static<typeof ExpandModeSchema>;
+export type ExpandChatBody = Static<typeof ExpandChatBodySchema>;
 export type AskBody = Static<typeof AskBodySchema>;
 export type AskCitation = Static<typeof AskCitationSchema>;
 export type AskResponse = Static<typeof AskResponseSchema>;

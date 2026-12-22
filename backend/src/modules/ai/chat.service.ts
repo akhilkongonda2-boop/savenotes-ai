@@ -1,7 +1,8 @@
+import { Op } from "sequelize";
 import { ChatMessage, ChatSession, Note } from "../../db/models";
 import { httpError } from "../../utils/http-error";
-import type { ChatMessageDto, ChatSessionDto } from "./ai.schema";
-import { askNotes } from "./ai.service";
+import type { ChatMessageDto, ChatSessionDto, ExpandMode } from "./ai.schema";
+import { askNotes, expandWithGeneralKnowledge } from "./ai.service";
 
 const DEFAULT_CHAT_TITLE = "New chat";
 const NOTE_INCLUDE = { model: Note, as: "note", attributes: ["id", "title"], required: false };
@@ -26,6 +27,9 @@ function toMessageDto(message: ChatMessage): ChatMessageDto {
     role: message.role,
     content: message.content,
     citations: Array.isArray(message.citations) ? message.citations : [],
+    status: message.status ?? null,
+    missing: message.missing ?? null,
+    sourceType: message.sourceType ?? "notes",
     createdAt: message.createdAt.toISOString()
   };
 }
@@ -141,8 +145,9 @@ export async function sendChatMessage(
   const trimmedQuery = query.trim();
 
   // Load recent prior turns before saving the new message so follow-ups have context.
+  // Exclude general-knowledge expansions so they never contaminate notes-grounded answers.
   const priorMessages = await ChatMessage.findAll({
-    where: { sessionId: session.id },
+    where: { sessionId: session.id, sourceType: "notes" },
     order: [["createdAt", "DESC"]],
     limit: 6,
     attributes: ["role", "content"]
@@ -155,7 +160,10 @@ export async function sendChatMessage(
     sessionId: session.id,
     role: "user",
     content: trimmedQuery,
-    citations: []
+    citations: [],
+    status: null,
+    missing: null,
+    sourceType: "notes"
   });
 
   const effectiveNoteId = noteId ?? session.noteId ?? undefined;
@@ -165,7 +173,10 @@ export async function sendChatMessage(
     sessionId: session.id,
     role: "assistant",
     content: aiResult.answer,
-    citations: aiResult.citations
+    citations: aiResult.citations,
+    status: aiResult.status,
+    missing: aiResult.missing,
+    sourceType: "notes"
   });
 
   const nextTitle =
@@ -177,6 +188,61 @@ export async function sendChatMessage(
   return {
     chat: toSessionDto(session),
     userMessage: toMessageDto(userMessage),
+    assistantMessage: toMessageDto(assistantMessage)
+  };
+}
+
+export async function expandChatMessage(
+  userId: string,
+  sessionId: string,
+  messageId: string,
+  mode: ExpandMode
+): Promise<{
+  chat: ChatSessionDto;
+  assistantMessage: ChatMessageDto;
+}> {
+  const session = (await ChatSession.findOne({
+    where: { id: sessionId, userId },
+    include: [NOTE_INCLUDE]
+  })) as SessionWithNote | null;
+  if (!session) {
+    throw httpError("Chat session not found", 404);
+  }
+
+  const target = await ChatMessage.findOne({
+    where: { id: messageId, sessionId: session.id, role: "assistant" }
+  });
+  if (!target) {
+    throw httpError("Assistant message not found", 404);
+  }
+
+  const priorUserMessage = await ChatMessage.findOne({
+    where: {
+      sessionId: session.id,
+      role: "user",
+      createdAt: { [Op.lte]: target.createdAt }
+    },
+    order: [["createdAt", "DESC"]]
+  });
+
+  const question = priorUserMessage?.content ?? session.title;
+  const expandedContent = await expandWithGeneralKnowledge(question, target.content, mode);
+
+  const assistantMessage = await ChatMessage.create({
+    sessionId: session.id,
+    role: "assistant",
+    content: expandedContent,
+    citations: [],
+    status: null,
+    missing: null,
+    sourceType: "general"
+  });
+
+  session.changed("updatedAt", true);
+  await session.save();
+
+  return {
+    chat: toSessionDto(session),
     assistantMessage: toMessageDto(assistantMessage)
   };
 }

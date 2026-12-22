@@ -110,29 +110,55 @@
               [class.active]="!selectionMode() && !isCreatingNew() && activeNoteId() === note.id"
               [class.selected]="isSelected(note.id)"
               (click)="onNoteCardClick(note)"
+              (dblclick)="!selectionMode() && startRenameNote(note, $event)"
               (keydown.enter)="onNoteCardClick(note)"
             >
-              <div class="note-card-header">
-                <label class="note-checkbox-wrap" (click)="$event.stopPropagation()">
-                  <input
-                    type="checkbox"
-                    class="note-checkbox"
-                    [checked]="isSelected(note.id)"
-                    (change)="toggleSelectNote(note.id)"
-                    [attr.aria-label]="'Select ' + note.title"
-                  />
-                </label>
-                <span class="note-card-title">{{ note.title }}</span>
-                <span
-                  class="status-dot"
-                  [class]="'status-dot status-' + note.indexingStatus"
-                  [title]="statusLabel(note.indexingStatus)"
-                ></span>
-              </div>
-              <div class="note-card-meta">
-                <span class="type-badge">{{ typeLabel(note.contentType) }}</span>
-                <span class="time-text">{{ relativeTime(note.createdAt) }}</span>
-              </div>
+              @if (renamingNoteId() === note.id) {
+                <input
+                  type="text"
+                  class="note-rename-input"
+                  maxlength="255"
+                  [ngModel]="renamingTitle()"
+                  (ngModelChange)="renamingTitle.set($event)"
+                  (click)="$event.stopPropagation()"
+                  (keydown)="onRenameNoteKeyDown($event, note)"
+                  (blur)="saveRenameNote(note)"
+                  autofocus
+                />
+              } @else {
+                <div class="note-card-header">
+                  <label class="note-checkbox-wrap" (click)="$event.stopPropagation()">
+                    <input
+                      type="checkbox"
+                      class="note-checkbox"
+                      [checked]="isSelected(note.id)"
+                      (change)="toggleSelectNote(note.id)"
+                      [attr.aria-label]="'Select ' + note.title"
+                    />
+                  </label>
+                  <span class="note-card-title">{{ note.title }}</span>
+                  @if (!selectionMode()) {
+                    <button
+                      type="button"
+                      class="note-rename-btn"
+                      title="Rename note"
+                      aria-label="Rename note"
+                      (click)="startRenameNote(note, $event)"
+                    >
+                      ✎
+                    </button>
+                  }
+                  <span
+                    class="status-dot"
+                    [class]="'status-dot status-' + note.indexingStatus"
+                    [title]="statusLabel(note.indexingStatus)"
+                  ></span>
+                </div>
+                <div class="note-card-meta">
+                  <span class="type-badge">{{ typeLabel(note.contentType) }}</span>
+                  <span class="time-text">{{ relativeTime(note.createdAt) }}</span>
+                </div>
+              }
             </div>
           }
         }
