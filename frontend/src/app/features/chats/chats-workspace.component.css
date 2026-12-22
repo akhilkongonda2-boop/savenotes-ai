@@ -265,6 +265,25 @@
   min-width: 0;
 }
 
+.sidebar-toggle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sidebar-toggle-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
 .chat-title {
   margin: 0;
   font-size: 0.98rem;
@@ -605,20 +624,22 @@
   }
 
   .chat-header {
-    height: auto;
-    min-height: 52px;
-    padding: 10px 14px;
-    flex-wrap: wrap;
+    height: 50px;
+    padding: 0 12px;
+    flex-wrap: nowrap;
     gap: 8px;
   }
 
   .chat-header-left {
-    flex-wrap: wrap;
-    gap: 6px;
+    flex: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 8px;
   }
 
-  .scope-pill {
-    max-width: 180px;
+  .chat-header .scope-pill,
+  .chat-header-left .ghost-btn:not(:first-child) {
+    display: none;
   }
 
   .chat-messages {
@@ -684,6 +705,64 @@
 }
 
 .expand-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 900;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 22px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.modal-card h3 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+
+.modal-card p {
+  margin: 0 0 18px;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.danger-solid-btn {
+  padding: 7px 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.danger-solid-btn:hover:not(:disabled) {
+  background: var(--danger-hover);
+}
+
+.danger-solid-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }

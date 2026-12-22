@@ -126,6 +126,9 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   readonly draftTitle = signal('');
   readonly draftContent = signal('');
   readonly draftContentType = signal<ContentType>('text');
+  readonly maxTags = 4;
+  readonly maxTagLength = 24;
+
   readonly draftTags = signal<string[]>([]);
   readonly tagInput = signal('');
 
@@ -134,6 +137,7 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   readonly sidebarOpen = signal(false);
   readonly sidebarCollapsed = signal(false);
   readonly showDeleteModal = signal(false);
+  readonly pendingDeleteNoteId = signal<string | null>(null);
   readonly showUploadModal = signal(false);
   readonly sizeMenuOpen = signal(false);
   readonly typeMenuOpen = signal(false);
@@ -763,8 +767,14 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
     });
   }
 
+  requestDeleteNote(note: Note, event?: Event): void {
+    event?.stopPropagation();
+    this.pendingDeleteNoteId.set(note.id);
+    this.showDeleteModal.set(true);
+  }
+
   confirmDelete(): void {
-    const id = this.activeNoteId();
+    const id = this.pendingDeleteNoteId() ?? this.activeNoteId();
     if (!id || this.deleting()) {
       return;
     }
@@ -777,16 +787,19 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
         this.pagination.update((p) => ({ ...p, total: Math.max(0, p.total - 1) }));
         this.deleting.set(false);
         this.showDeleteModal.set(false);
+        this.pendingDeleteNoteId.set(null);
         this.toast.info('Note deleted');
 
-        if (remaining.length > 0) {
-          this.selectNote(remaining[0]);
-        } else {
-          this.activeNoteId.set(null);
-          this.openedNote.set(null);
-          this.isCreatingNew.set(false);
-          if (this.route.snapshot.paramMap.get('id')) {
-            void this.router.navigate(['/notes'], { replaceUrl: true });
+        if (this.activeNoteId() === id) {
+          if (remaining.length > 0) {
+            this.selectNote(remaining[0]);
+          } else {
+            this.activeNoteId.set(null);
+            this.openedNote.set(null);
+            this.isCreatingNew.set(false);
+            if (this.route.snapshot.paramMap.get('id')) {
+              void this.router.navigate(['/notes'], { replaceUrl: true });
+            }
           }
         }
       },
@@ -807,8 +820,18 @@ export class NotesWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   addTag(): void {
-    const cleaned = this.tagInput().replace(/,/g, '').trim().toLowerCase();
+    const cleaned = this.tagInput()
+      .replace(/,/g, '')
+      .trim()
+      .toLowerCase()
+      .slice(0, this.maxTagLength);
     if (!cleaned) {
+      this.tagInput.set('');
+      return;
+    }
+
+    if (this.draftTags().length >= this.maxTags) {
+      this.toast.info(`Maximum ${this.maxTags} tags per note`);
       this.tagInput.set('');
       return;
     }

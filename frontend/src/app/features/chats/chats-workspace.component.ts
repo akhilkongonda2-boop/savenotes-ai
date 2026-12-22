@@ -72,6 +72,10 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
   readonly editingTitle = signal('');
   readonly savingRename = signal(false);
 
+  // Delete confirmation modal state
+  readonly pendingDeleteChat = signal<ChatSession | null>(null);
+  readonly deletingChat = signal(false);
+
   readonly samplePrompts = [
     'Summarize my key notes',
     'What did I write about architecture?',
@@ -319,10 +323,22 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
 
   deleteChat(chat: ChatSession, event?: Event): void {
     event?.stopPropagation();
+    this.pendingDeleteChat.set(chat);
+  }
+
+  confirmDeleteChat(): void {
+    const chat = this.pendingDeleteChat();
+    if (!chat || this.deletingChat()) {
+      return;
+    }
+
+    this.deletingChat.set(true);
     this.ai.deleteChat(chat.id).subscribe({
       next: () => {
         const remaining = this.chats().filter((c) => c.id !== chat.id);
         this.chats.set(remaining);
+        this.deletingChat.set(false);
+        this.pendingDeleteChat.set(null);
         if (this.activeChatId() === chat.id) {
           if (remaining.length > 0) {
             this.openChat(remaining[0].id, true);
@@ -333,6 +349,7 @@ export class ChatsWorkspaceComponent implements OnInit, OnDestroy {
         this.toast.info('Chat deleted');
       },
       error: (err) => {
+        this.deletingChat.set(false);
         this.toast.error(extractErrorMessage(err, 'Could not delete chat.'));
       }
     });
