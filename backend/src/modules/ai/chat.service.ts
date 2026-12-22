@@ -139,6 +139,18 @@ export async function sendChatMessage(
   }
 
   const trimmedQuery = query.trim();
+
+  // Load recent prior turns before saving the new message so follow-ups have context.
+  const priorMessages = await ChatMessage.findAll({
+    where: { sessionId: session.id },
+    order: [["createdAt", "DESC"]],
+    limit: 6,
+    attributes: ["role", "content"]
+  });
+  const history = priorMessages
+    .reverse()
+    .map((msg) => ({ role: msg.role, content: msg.content }));
+
   const userMessage = await ChatMessage.create({
     sessionId: session.id,
     role: "user",
@@ -147,7 +159,7 @@ export async function sendChatMessage(
   });
 
   const effectiveNoteId = noteId ?? session.noteId ?? undefined;
-  const aiResult = await askNotes(userId, trimmedQuery, effectiveNoteId);
+  const aiResult = await askNotes(userId, trimmedQuery, effectiveNoteId, history);
 
   const assistantMessage = await ChatMessage.create({
     sessionId: session.id,

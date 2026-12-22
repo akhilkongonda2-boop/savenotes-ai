@@ -15,6 +15,15 @@ const MAX_CONTEXT_CHUNKS = 8;
 const MAX_CONTEXT_TOKENS = 3000;
 const CHAT_TIMEOUT_MS = 45_000;
 const CHAT_MAX_COMPLETION_TOKENS = 1024;
+const MAX_HISTORY_TURNS = 6;
+const MAX_HISTORY_CHARS = 500;
+const REWRITE_MAX_TOKENS = 128;
+
+export interface ChatHistoryTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
 interface RetrievedChunkRow {
   chunk_id: string;
   note_id: string;
@@ -77,7 +86,70 @@ function getGroqClient(): Groq {
   return groqClient;
 }
 
-async function requestChatCompletion(systemPrompt: string, userPrompt: string): Promise<string> {
+function trimHistory(history?: ChatHistoryTurn[]): ChatHistoryTurn[] {
+  if (!history || history.length === 0) {
+    return [];
+  }
+
+  return history
+    .filter((turn) => turn.content.trim().length > 0)
+    .slice(-MAX_HISTORY_TURNS)
+    .map((turn) => {
+      const clean = turn.content.trim();
+      return {
+        role: turn.role,
+        content:
+          clean.length > MAX_HISTORY_CHARS ? `${clean.slice(0, MAX_HISTORY_CHARS)}...` : clean
+      };
+    });
+}
+
+async function rewriteFollowUpQuery(
+  query: string,
+  history: ChatHistoryTurn[]
+): Promise<string> {
+  if (history.length === 0) {
+    return query;
+  }
+
+  const client = getGroqClient();
+  const transcript = history
+    .map((turn) => `${turn.role === "user" ? "User" : "Assistant"}: ${turn.content}`)
+    .join("\n");
+
+  try {
+    const completion = await client.chat.completions.create({
+      model: env.AI_CHAT_MODEL,
+      temperature: 0,
+      max_completion_tokens: REWRITE_MAX_TOKENS,
+      reasoning_effort: "low",
+      include_reasoning: false,
+      messages: [
+        {
+          role: "system",
+          content:
+            "Rewrite the user's latest message into a standalone search query using the conversation history. Return ONLY the rewritten query with no quotes or extra text. If the latest message is already standalone, return it unchanged."
+        },
+        {
+          role: "user",
+          content: `Conversation history:\n${transcript}\n\nLatest message:\n${query}`
+        }
+      ]
+    } as ChatCompletionCreateParamsNonStreaming);
+
+    const rewritten = completion.choices[0]?.message?.content?.trim();
+    return rewritten || query;
+  } catch (error) {
+    logger.warn({ err: error }, "Query rewrite failed; falling back to original query");
+    return query;
+  }
+}
+
+async function requestChatCompletion(
+  systemPrompt: string,
+  userPrompt: string,
+  history: ChatHistoryTurn[] = []
+): Promise<string> {
   const client = getGroqClient();
 
   let completion;
@@ -91,6 +163,7 @@ async function requestChatCompletion(systemPrompt: string, userPrompt: string): 
       include_reasoning: false,
       messages: [
         { role: "system", content: systemPrompt },
+        ...history.map((turn) => ({ role: turn.role, content: turn.content })),
         { role: "user", content: userPrompt }
       ]
     } as ChatCompletionCreateParamsNonStreaming);
@@ -350,14 +423,17 @@ export async function searchNotes(
 export async function askNotes(
   userId: string,
   query: string,
-  noteId?: string
+  noteId?: string,
+  history?: ChatHistoryTurn[]
 ): Promise<AskResponse> {
   const trimmed = query.trim();
   if (!trimmed) {
     throw httpError("Query cannot be empty", 400);
   }
 
-  const candidates = await retrieveCandidates(userId, trimmed, noteId);
+  const recentHistory = trimHistory(history);
+  const searchQuery = await rewriteFollowUpQuery(trimmed, recentHistory);
+  const candidates = await retrieveCandidates(userId, searchQuery, noteId);
 
   if (candidates.length === 0) {
     return {
@@ -408,7 +484,7 @@ export async function askNotes(
   const userPrompt = `Question:\n${trimmed}\n\nNote Excerpts:\n${contextBlocks.join("\n\n---\n\n")}\n\nReminder: end every sentence or bullet that uses an excerpt with its [n] marker(s).`;
 
   const result = buildSourcesFromCitations(
-    await requestChatCompletion(systemPrompt, userPrompt),
+    await requestChatCompletion(systemPrompt, userPrompt, recentHistory),
     labelMap
   );
 
