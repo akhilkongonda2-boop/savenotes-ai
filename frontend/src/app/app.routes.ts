@@ -45,6 +45,11 @@ export const routes: Routes = [
       import('./features/api-keys/api-keys.component').then((m) => m.ApiKeysComponent)
   },
   {
+    path: 'oauth/authorize',
+    loadComponent: () =>
+      import('./features/oauth/oauth-authorize.component').then((m) => m.OAuthAuthorizeComponent)
+  },
+  {
     path: '',
     pathMatch: 'full',
     canActivate: [guestGuard],

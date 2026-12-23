@@ -6,6 +6,9 @@ import { EmbeddingJob } from "./embedding-job.model";
 import { NoteChunk } from "./note-chunk.model";
 import { NoteEmbedding } from "./note-embedding.model";
 import { Note } from "./note.model";
+import { OAuthClient } from "./oauth-client.model";
+import { OAuthCode } from "./oauth-code.model";
+import { OAuthToken } from "./oauth-token.model";
 import { User } from "./user.model";
 
 User.hasMany(Note, { foreignKey: "userId", as: "notes" });
@@ -35,4 +38,17 @@ NoteEmbedding.belongsTo(NoteChunk, { foreignKey: "chunkId", as: "chunk" });
 Note.hasMany(EmbeddingJob, { foreignKey: "noteId", as: "embeddingJobs" });
 EmbeddingJob.belongsTo(Note, { foreignKey: "noteId", as: "note" });
 
-export { ApiKey, ChatMessage, ChatSession, Document, EmbeddingJob, Note, NoteChunk, NoteEmbedding, User };
+export {
+  ApiKey,
+  ChatMessage,
+  ChatSession,
+  Document,
+  EmbeddingJob,
+  Note,
+  NoteChunk,
+  NoteEmbedding,
+  OAuthClient,
+  OAuthCode,
+  OAuthToken,
+  User
+};

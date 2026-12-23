@@ -9,6 +9,7 @@ import { authRoutes } from "./modules/auth/auth.routes";
 import { notesRoutes } from "./modules/notes/notes.routes";
 import { storageRoutes } from "./modules/storage/storage.routes";
 import { demoRoutes } from "./modules/demo/demo.routes";
+import { registerOAuthRoutes } from "./modules/oauth/oauth.routes";
 import { registerRealtimeRoutes } from "./modules/realtime/realtime.routes";
 import { logger } from "./utils/logger";
 import { registerRoutes } from "./utils/register-routes";
@@ -47,6 +48,19 @@ export async function buildApp() {
   await app.register(jwt, {
     secret: env.JWT_SECRET
   });
+
+  // OAuth 2.1 /oauth/token receives application/x-www-form-urlencoded from ChatGPT & Claude.
+  app.addContentTypeParser(
+    "application/x-www-form-urlencoded",
+    { parseAs: "string" },
+    (_request, body, done) => {
+      try {
+        done(null, Object.fromEntries(new URLSearchParams(body as string)));
+      } catch (err) {
+        done(err as Error);
+      }
+    }
+  );
   
   app.get("/", async () => {
     return {
@@ -66,6 +80,7 @@ export async function buildApp() {
   registerRoutes(app, aiRoutes);
   registerRoutes(app, storageRoutes);
   registerRoutes(app, demoRoutes);
+  await registerOAuthRoutes(app);
 
   await app.register(websocket);
   await registerRealtimeRoutes(app);

@@ -1,5 +1,6 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { API_KEY_PREFIX, resolveApiKeyUserId } from "./auth.service";
+import { OAUTH_TOKEN_PREFIX, resolveOAuthTokenUserId } from "../oauth/oauth.service";
 
 declare module "@fastify/jwt" {
   interface FastifyJWT {
@@ -20,6 +21,17 @@ function unauthorized() {
 export async function authenticate(request: FastifyRequest, reply: FastifyReply) {
   const header = request.headers.authorization;
   const token = header?.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : undefined;
+
+  if (token?.startsWith(OAUTH_TOKEN_PREFIX)) {
+    const userId = await resolveOAuthTokenUserId(token);
+
+    if (!userId) {
+      throw unauthorized();
+    }
+
+    request.user = { userId };
+    return;
+  }
 
   if (token?.startsWith(API_KEY_PREFIX)) {
     const userId = await resolveApiKeyUserId(token);

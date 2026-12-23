@@ -31,7 +31,11 @@ const EnvSchema = Type.Object(
     B2_ENDPOINT: Type.Optional(Type.String({ minLength: 1 })),
     B2_KEY_ID: Type.Optional(Type.String({ minLength: 1 })),
     B2_APPLICATION_KEY: Type.Optional(Type.String({ minLength: 1 })),
-    B2_BUCKET_NAME: Type.Optional(Type.String({ minLength: 1 }))
+    B2_BUCKET_NAME: Type.Optional(Type.String({ minLength: 1 })),
+
+    // Public URLs used in OAuth 2.1 metadata (for ChatGPT / Claude MCP connectors).
+    PUBLIC_API_URL: Type.Optional(Type.String({ minLength: 1 })),
+    FRONTEND_URL: Type.String({ minLength: 1, default: "http://localhost:4200" })
   },
   { additionalProperties: true }
 );
@@ -50,7 +54,9 @@ const rawEnv = {
   B2_ENDPOINT: process.env.B2_ENDPOINT || undefined,
   B2_KEY_ID: process.env.B2_KEY_ID || undefined,
   B2_APPLICATION_KEY: process.env.B2_APPLICATION_KEY || undefined,
-  B2_BUCKET_NAME: process.env.B2_BUCKET_NAME || undefined
+  B2_BUCKET_NAME: process.env.B2_BUCKET_NAME || undefined,
+  PUBLIC_API_URL: process.env.PUBLIC_API_URL || undefined,
+  FRONTEND_URL: process.env.FRONTEND_URL || undefined
 };
 const convertedEnv= Value.Default(EnvSchema, rawEnv);
 

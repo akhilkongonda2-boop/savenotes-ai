@@ -3,7 +3,35 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { loadEnv } from "./config/env.js";
 import { registerNotesTools } from "./tools/notes.tools.js";
+
+const mcpEnv = loadEnv();
+
+function getPublicMcpUrl(req: FastifyRequest): string {
+  if (process.env.MCP_PUBLIC_URL) {
+    return process.env.MCP_PUBLIC_URL.replace(/\/+$/, "");
+  }
+  const proto = getHeader(req, "x-forwarded-proto")?.split(",")[0]?.trim() || req.protocol;
+  const host = getHeader(req, "x-forwarded-host")?.split(",")[0]?.trim() || getHeader(req, "host") || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+}
+
+function hasBearerOrFallbackKey(req: FastifyRequest): boolean {
+  const auth = getHeader(req, "authorization");
+  if (auth?.startsWith("Bearer ") && auth.slice("Bearer ".length).trim().length > 0) {
+    return true;
+  }
+  return mcpEnv.apiKey.length > 0;
+}
+
+function sendUnauthorized(req: FastifyRequest, reply: FastifyReply) {
+  const metadataUrl = `${getPublicMcpUrl(req)}/.well-known/oauth-protected-resource`;
+  return reply
+    .code(401)
+    .header("WWW-Authenticate", `Bearer resource_metadata="${metadataUrl}"`)
+    .send({ error: "unauthorized", error_description: "Bearer token required" });
+}
 
 // Cloud hosts (Render, etc.) inject PORT and need 0.0.0.0. Locally we stay on 127.0.0.1.
 const HOST = process.env.MCP_HOST || (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
@@ -70,7 +98,18 @@ app.setErrorHandler((error: Error & { statusCode?: number; code?: string }, _req
 // Health check for cloud hosts. Unauthenticated and returns no data.
 app.get("/health", async () => ({ status: "ok" }));
 
+// RFC 9728 Protected Resource Metadata so ChatGPT / Claude can discover SaveNotes AI OAuth.
+app.get("/.well-known/oauth-protected-resource", async (req) => ({
+  resource: `${getPublicMcpUrl(req)}/mcp`,
+  authorization_servers: [mcpEnv.apiBaseUrl],
+  bearer_methods_supported: ["header"],
+  scopes_supported: ["mcp:tools"]
+}));
+
 app.post("/mcp", async (req, reply) => {
+  if (!hasBearerOrFallbackKey(req)) {
+    return sendUnauthorized(req, reply);
+  }
   const sessionId = getHeader(req, "mcp-session-id");
   const body = req.body;
   console.log(`[mcp] POST session=${sessionId ?? "none"} ${describeRequest(body)}`);
